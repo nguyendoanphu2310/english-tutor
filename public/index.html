@@ -98,12 +98,25 @@
             color: #f8fafc;
             border: 1px solid #334155;
         }
+
+        .barge-in {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin-bottom: 16px;
+            font-size: 0.9em;
+            color: #cbd5e1;
+        }
     </style>
 </head>
 
 <body>
     <label class="lang-picker">Ngôn ngữ luyện nói:
         <select id="language"></select>
+    </label>
+    <label class="barge-in">
+        <input type="checkbox" id="bargeIn" />
+        Cho ngắt lời khi AI đang nói (tắt nếu dùng loa ngoài)
     </label>
     <button id="startBtn">Bắt đầu cuộc gọi luyện nói</button>
     <div id="status" class="status">Bấm nút trên để bật micro</div>
@@ -131,6 +144,11 @@
             if (saved && languages.some(l => l.code === saved)) languageEl.value = saved;
         }
         languageEl.onchange = () => {
+            if (myvad) {
+                interrupt();
+                pendingSegments = [];
+                replaceLast = false;
+            }
             localStorage.setItem(LANGUAGE_KEY, languageEl.value);
             chatEl.innerHTML = '';
             if (myvad) statusEl.textContent = `Đã đổi sang ${languageLabel()}. Hãy nói!`;
@@ -161,54 +179,128 @@
             div.innerHTML = `<div>${text}</div>` + (correction ? `<div class="correction">💡 ${correction}</div>` : '');
             chatEl.appendChild(div);
             window.scrollTo(0, document.body.scrollHeight);
+            return div;
         }
+
+        // A pause shorter than this does not end the turn (library default 1400 ms).
+        const REDEMPTION_MS = 2000;
+        const MERGE_GAP_SAMPLES = 16000 * 0.3;
+        const BARGE_IN_KEY = 'bargeInWhileSpeaking';
+        const bargeInEl = document.getElementById('bargeIn');
+        bargeInEl.checked = localStorage.getItem(BARGE_IN_KEY) !== '0';
+        bargeInEl.onchange = () => localStorage.setItem(BARGE_IN_KEY, bargeInEl.checked ? '1' : '0');
+
+        // State of the turn the AI has not finished answering yet.
+        let pendingSegments = [];   // every speech segment of that turn, merged before sending
+        let inFlight = null;        // AbortController of the request being processed
+        let speaking = false;       // the AI's reply is playing
+        let playedBubbles = [];     // bubbles of the reply being played, removed if interrupted
+        let replaceLast = false;    // the server already saved the turn we are re-asking
+
+        function listening(text = 'Đang nghe... Tới lượt anh!') {
+            statusEl.textContent = text;
+            statusEl.className = 'status listening';
+        }
+
+        // Stop whatever the AI is doing for the current turn; the user is still talking.
+        function interrupt() {
+            if (inFlight) {
+                inFlight.abort();
+                inFlight = null;
+            }
+            if (speaking) {
+                player.pause();
+                speaking = false;
+                playedBubbles.forEach(el => el.remove());
+                playedBubbles = [];
+                replaceLast = true;
+                if (!bargeInEl.checked) myvad.start();
+            }
+        }
+
+        function mergeSegments(segments) {
+            const total = segments.reduce((n, s) => n + s.length, 0) + MERGE_GAP_SAMPLES * (segments.length - 1);
+            const merged = new Float32Array(total);
+            let offset = 0;
+            segments.forEach((s, i) => {
+                if (i > 0) offset += MERGE_GAP_SAMPLES;
+                merged.set(s, offset);
+                offset += s.length;
+            });
+            return merged;
+        }
+
+        async function sendTurn() {
+            const controller = new AbortController();
+            inFlight = controller;
+            statusEl.textContent = pendingSegments.length > 1 ? 'AI đang suy nghĩ lại cả câu...' : 'AI đang suy nghĩ...';
+            statusEl.className = 'status thinking';
+
+            const formData = new FormData();
+            formData.append('language', languageEl.value);
+            formData.append('replace', replaceLast ? '1' : '0');
+            formData.append('audio', float32ToWav(mergeSegments(pendingSegments)), 'speech.wav');
+
+            try {
+                const res = await fetch('/api/talk', { method: 'POST', body: formData, signal: controller.signal });
+                const data = await res.json();
+                if (controller !== inFlight) return;
+                inFlight = null;
+                if (data.error) {
+                    pendingSegments = [];
+                    replaceLast = false;
+                    listening(data.error);
+                    return;
+                }
+                // The server has saved this turn. pendingSegments stay until playback ends, so an
+                // interruption can still merge them with what the user adds.
+                replaceLast = false;
+                playedBubbles = [addMessage(data.userText, true), addMessage(data.reply, false, data.correction)];
+
+                speaking = true;
+                statusEl.textContent = 'AI đang trả lời...';
+                if (!bargeInEl.checked) myvad.pause();
+                player.src = data.audioUrl;
+                player.play();
+            } catch (e) {
+                if (e.name === 'AbortError' || controller !== inFlight) return;
+                inFlight = null;
+                pendingSegments = [];
+                listening('Lỗi kết nối server!');
+            }
+        }
+
+        player.onended = () => {
+            if (!speaking) return;
+            speaking = false;
+            playedBubbles = [];
+            pendingSegments = [];
+            listening();
+            if (!bargeInEl.checked) myvad.start();
+        };
 
         document.getElementById('startBtn').onclick = async () => {
             document.getElementById('startBtn').style.display = 'none';
-            statusEl.textContent = `Đang nghe... Hãy nói ${languageLabel()}!`;
-            statusEl.className = 'status listening';
+            listening(`Đang nghe... Hãy nói ${languageLabel()}!`);
 
             myvad = await vad.MicVAD.new({
-
                 baseAssetPath: '/libs/',
                 onnxWASMBasePath: '/libs/',
+                redemptionMs: REDEMPTION_MS,
                 onSpeechStart: () => {
-                    player.pause();
-                    statusEl.textContent = 'Đang thu âm giọng anh...';
+                    if (!inFlight && !speaking) statusEl.textContent = 'Đang thu âm giọng anh...';
                 },
-                onSpeechEnd: async (audio) => {
-                    myvad.pause();
-                    statusEl.textContent = 'AI đang suy nghĩ...';
-                    statusEl.className = 'status thinking';
-
-                    const wavBlob = float32ToWav(audio);
-                    const formData = new FormData();
-                    formData.append('language', languageEl.value);
-                    formData.append('audio', wavBlob, 'speech.wav');
-
-                    try {
-                        const res = await fetch('/api/talk', { method: 'POST', body: formData });
-                        const data = await res.json();
-                        if (data.error) {
-                            statusEl.textContent = data.error;
-                            myvad.start();
-                            return;
-                        }
-                        addMessage(data.userText, true);
-                        addMessage(data.reply, false, data.correction);
-
-                        statusEl.textContent = 'AI đang trả lời...';
-                        player.src = data.audioUrl;
-                        player.play();
-                        player.onended = () => {
-                            statusEl.textContent = 'Đang nghe... Tới lượt anh!';
-                            statusEl.className = 'status listening';
-                            myvad.start();
-                        };
-                    } catch (e) {
-                        statusEl.textContent = 'Lỗi kết nối server!';
-                        myvad.start();
+                // Fires only after minSpeechMs of speech, so a cough does not stop the AI.
+                onSpeechRealStart: () => {
+                    if (inFlight || speaking) {
+                        interrupt();
+                        listening('Đang nghe tiếp...');
                     }
+                },
+                onSpeechEnd: (audio) => {
+                    interrupt();
+                    pendingSegments.push(audio);
+                    sendTurn();
                 }
             });
             myvad.start();

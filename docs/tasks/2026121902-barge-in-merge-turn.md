@@ -1,7 +1,8 @@
 # Nói chen khi AI đang xử lý / đang nói: dừng, ghép phần nói thêm, trả lời lại
 
 - **Mã task:** 2026121902
-- **Status:** PLANNED
+- **Status:** IMPLEMENTED
+- **Duyệt:** Architect, 2026-12-19 ("duyệt 2 task"). D1, D2 lấy theo đề xuất: cho chen cả lúc AI đang đọc, có công tắc; REDEMPTION_MS = 2000.
 - **Risk:** MEDIUM — đổi vòng đời một lượt nói ở cả client và server (hủy request, rollback lịch sử chat); đảo ngược được bằng revert, không có dữ liệu lưu trữ.
 - **Class:** SOFT
 - **AI-OS:** 1.4.0
@@ -65,6 +66,12 @@ File dự kiến đổi: `public/index.html`, `server.js`, `.ai/SYSTEM_MAP.md` (
 - Trình duyệt: nói, ngừng ~1,5 s, nói tiếp → một lượt (AC1). Nói, chờ trạng thái "AI đang suy nghĩ", nói tiếp → một bong bóng user gộp, một câu trả lời (AC2). Nói chen khi AI đang đọc (AC3). Để AI đọc qua loa, im lặng (AC6). Hội thoại thường 5 lượt (AC7).
 - Log tạm ở server: số tin và role gửi LLM sau mỗi lần ghép (AC4); dòng "aborted, skip TTS" và không có file wav mới (AC5).
 - `curl --max-time 1 -F audio=@mau.wav /api/talk` → server log aborted, không có wav (AC5).
+
+## 6. Implementation
+
+Changed: `server.js` (hủy theo `res close`, AbortSignal cho LLM, chỉ ghi lịch sử khi xong, `replace=1` bỏ cặp cuối); `public/index.html` (VAD chạy liên tục, `redemptionMs` 2000, ghép đoạn, hủy request, gỡ bong bóng, công tắc nói chen).
+
+Gate: không có (`CONTEXT.md` § 3 mục 1). `node --check server.js` OK; script trang parse OK. Chạy thật cổng 3001: hủy ở STT → "Turn cancelled after STT", không tạo wav (AC5); hủy lúc TTS → file bị xóa; `replace=1` → request LLM còn 4 tin, lượt bị thay đã mất (AC4); lượt bị hủy không vào lịch sử. Chưa chạy: AC1, AC2, AC3, AC6, AC7 trong trình duyệt với micro thật.
 
 ## 8. Cần anh quyết định
 

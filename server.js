@@ -86,6 +86,16 @@ app.get('/api/languages', (req, res) => {
 });
 
 app.post('/api/talk', upload.single('audio'), async (req, res) => {
+    // The page cancels a turn when the user keeps talking; stop work for it and record nothing.
+    const llmAbort = new AbortController();
+    let aborted = false;
+    res.on('close', () => {
+        if (!res.writableFinished) {
+            aborted = true;
+            llmAbort.abort();
+        }
+    });
+
     try {
         const lang = req.body.language || DEFAULT_LANGUAGE;
         if (!Object.hasOwn(LANGUAGES, lang)) {
@@ -100,12 +110,18 @@ app.post('/api/talk', upload.single('audio'), async (req, res) => {
         const audioPath = req.file.path;
         const userText = await transcribeAudio(audioPath, lang);
         fs.unlinkSync(audioPath);
+        if (aborted) return console.log('Turn cancelled after STT');
 
         if (!userText) {
             return res.json({ error: 'Không nghe rõ, anh nói lại nhé.' });
         }
 
-        chatHistory.push({ role: 'user', content: userText });
+        // replace=1: this turn re-asks the last answered turn, merged with what the user added.
+        const history = [...chatHistory];
+        if (req.body.replace === '1' && history.at(-1)?.role === 'assistant') {
+            history.splice(-2, 2);
+        }
+        history.push({ role: 'user', content: userText });
 
         // Gọi thẳng vào port 9931 đang chạy trên máy anh
         const llmRes = await fetch('http://localhost:9931/v1/chat/completions', {
@@ -114,18 +130,19 @@ app.post('/api/talk', upload.single('audio'), async (req, res) => {
             body: JSON.stringify({
                 messages: [
                     { role: 'system', content: buildSystemPrompt(lang) },
-                    ...chatHistory.slice(-HISTORY_SENT_TO_LLM)
+                    ...history.slice(-HISTORY_SENT_TO_LLM)
                 ],
                 temperature: 0.7,
                 chat_template_kwargs: { enable_thinking: false },
                 response_format: { type: 'json_object' }
-            })
+            }),
+            signal: llmAbort.signal
         });
 
-
         const llmData = await llmRes.json();
+        if (aborted) return console.log('Turn cancelled after LLM');
         const rawContent = llmData.choices[0].message.content;
-        chatHistory.push({ role: 'assistant', content: rawContent });
+        history.push({ role: 'assistant', content: rawContent });
 
         let parsed;
         try {
@@ -144,6 +161,12 @@ app.post('/api/talk', upload.single('audio'), async (req, res) => {
         setTimeout(() => {
             if (fs.existsSync(ttsFullPath)) fs.unlinkSync(ttsFullPath);
         }, 60000);
+        if (aborted) {
+            fs.unlinkSync(ttsFullPath);
+            return console.log('Turn cancelled during TTS');
+        }
+
+        chatHistory = history;
 
         res.json({
             userText,
@@ -152,6 +175,7 @@ app.post('/api/talk', upload.single('audio'), async (req, res) => {
             audioUrl: `/${ttsFile}`
         });
     } catch (error) {
+        if (aborted) return console.log('Turn cancelled');
         console.error(error);
         res.status(500).json({ error: 'Lỗi xử lý AI' });
     }
