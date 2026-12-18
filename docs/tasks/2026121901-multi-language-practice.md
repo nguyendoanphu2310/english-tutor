@@ -1,0 +1,85 @@
+# Luyện nói nhiều ngôn ngữ (chọn ngôn ngữ ở giao diện)
+
+- **Mã task:** 2026121901
+- **Status:** PLANNED
+- **Risk:** MEDIUM — thay đổi contract `POST /api/talk` (thêm field) và cả 3 khâu STT → LLM → TTS; đảo ngược được bằng revert, không có dữ liệu lưu trữ.
+- **Class:** SOFT
+- **AI-OS:** 1.4.0
+- **Layout:** mặc định `create-task` § 3.2 (`TODO.md` + `docs/tasks/`), theo `docs/HOW_TO_USE.md` § 2–3.
+
+## 1. Yêu cầu
+
+Người dùng muốn luyện giao tiếp không chỉ tiếng Anh. Hiện cả 3 khâu bị khóa cứng tiếng Anh, nên chỉ
+"nói với AI" là không đủ. Cần: một ô chọn ngôn ngữ trên trang; server dùng ngôn ngữ đó để nhận dạng
+giọng nói, dặn LLM hội thoại bằng ngôn ngữ đó, và đọc câu trả lời bằng giọng của ngôn ngữ đó.
+
+Điều kiện hoàn thành:
+
+- AC1. Nếu mở trang, thì có ô chọn ngôn ngữ gồm các ngôn ngữ trong bảng cấu hình; mặc định là lựa chọn lần trước (lưu `localStorage`), lần đầu là English.
+- AC2. Nếu đang chọn tiếng Nhật, khi gửi một câu nói tiếng Nhật, thì `userText` trả về là chữ Nhật.
+- AC3. Nếu đang chọn ngôn ngữ X, khi gửi một lượt nói, thì `reply` bằng ngôn ngữ X, và `correction` giải thích bằng tiếng Việt kèm câu sửa bằng ngôn ngữ X (chờ D1).
+- AC4. Nếu đang chọn ngôn ngữ X, thì file âm thanh trả về được tạo bằng voice và `lang` của X trong bảng cấu hình.
+- AC5. Nếu đổi ngôn ngữ, khi gửi lượt kế tiếp, thì request gửi LLM không chứa tin nhắn nào của ngôn ngữ cũ.
+- AC6. Nếu đã nói 12 lượt liên tiếp, khi gửi lượt thứ 13, thì tin nhắn đầu tiên gửi LLM vẫn là system prompt.
+- AC7. Nếu `language` gửi lên không có trong bảng, thì server trả 400 kèm lỗi tiếng Việt và không gọi Python hay LLM.
+- AC8. Nếu chọn English, thì Whisper vẫn dùng `base.en` và voice vẫn là `af_heart` (không đổi hành vi cũ).
+
+## 2. Đã đọc
+
+- Structure gate (`project-structure.md` § 3): đạt, không thiếu path nào.
+- Routing `.ai/CONTEXT.md` § 2 khớp: dòng "talk loop" → `.ai/SYSTEM_MAP.md`; dòng "past choice" → `.ai/DECISIONS.md` (rỗng).
+- `.ai/INVARIANTS.md`: chưa có invariant nào. `.ai/DECISIONS.md`: chưa có quyết định nào bị khóa. `.ai/BOUNDARIES.md`: chưa có module.
+- `.ai/CURRENT.md`: không có task đang làm; ghi sẵn lỗi `slice(-10)` cắt system prompt.
+- `server.js:12-23` system prompt cứng "native English tutor"; `:30` `WhisperModel("base.en")`; `:55` `voice="af_heart", lang="en-us"`; `:74` push vào `chatHistory` chung; `:81` `chatHistory.slice(-10)`.
+- `public/index.html:87-90` nút Start + status; `:124-172` handler; `:143-144` FormData chỉ có field `audio`; `:126` chữ "Hãy nói tiếng Anh!".
+- `kokoro_onnx` (Python310 site-packages): `tokenizer.py` phonemize qua espeak-ng (bundled `espeakng_loader`) cho mọi `lang`.
+- `voices-v1.0.bin` có 54 voice, gồm `ef_dora` (es), `ff_siwis` (fr), `jf_alpha` (ja), `zf_xiaobei` (zh), `if_sara` (it), `pf_dora` (pt-br), `hf_alpha` (hi) — đã liệt kê bằng `Kokoro.get_voices()`.
+- Tìm việc đang làm trên cùng file: `git log -- server.js public/index.html` chỉ có `8d540c6`; không có `docs/tasks/` hay `TODO.md` trên bất kỳ branch nào.
+- Logic trùng: không có code chọn ngôn ngữ nào sẵn để tái dùng.
+
+## 3. Known / Inferred / Unknown
+
+- KNOWN: faster-whisper 1.2.1; `base.en` chỉ tiếng Anh; LLM chạy ở `localhost:9931`.
+- INFERRED: model `base` (đa ngôn ngữ) sẽ được faster-whisper tự tải ở lần dùng đầu (~150 MB) — dựa trên cách `base.en` đang được tải.
+- INFERRED: Kokoro qua espeak-ng đọc tiếng Nhật/Trung kém hơn tiếng Anh; upstream kokoro dùng `misaki[ja]`/`misaki[zh]` cho 2 ngôn ngữ này ([kokoro](https://github.com/hexgrad/kokoro)), máy chưa cài `misaki`.
+- UNKNOWN: người dùng muốn học những ngôn ngữ nào (D2). Chất lượng giọng ja/zh thực tế — chỉ biết khi nghe thử.
+- UNKNOWN: một người hay nhiều người dùng (`CONTEXT.md` § 3 mục 4). Plan giữ giả định một người, như code hiện tại.
+
+## 4. Ảnh hưởng
+
+- Contract `POST /api/talk`: thêm field multipart `language` (không bắt buộc, mặc định `en`) — client cũ vẫn chạy.
+- `chatHistory` toàn cục: bị xóa khi đổi ngôn ngữ; system prompt tách khỏi mảng lịch sử.
+- STT: thêm một model Whisper trên đĩa; độ trễ lượt đầu của ngôn ngữ mới tăng do tải model.
+- `.ai/SYSTEM_MAP.md` bước 5, 7, 8 phải cập nhật khi merge.
+- Không đụng: VAD, cách lưu/xóa file `uploads/` và `public/reply_*.wav`.
+
+## 5. Kế hoạch
+
+1. `server.js`: thêm bảng `LANGUAGES` (một chỗ duy nhất): `code → { name, whisperModel, whisperLang, voice, kokoroLang }`. Đề xuất ban đầu: `en` (`base.en`, `af_heart`, `en-us`), `ja` (`base`, `jf_alpha`, `ja`), `zh` (`base`, `zf_xiaobei`, `cmn`), `fr` (`base`, `ff_siwis`, `fr-fr`), `es` (`base`, `ef_dora`, `es`). Chốt theo D2.
+2. `server.js`: `buildSystemPrompt(lang)` thay chuỗi cứng; gửi LLM `[system, ...history.slice(-10)]` để system prompt không bị cắt (AC6).
+3. `server.js`: đọc `req.body.language`, kiểm tra trong bảng (AC7); nếu khác ngôn ngữ trước thì xóa lịch sử (AC5).
+4. `server.js`: `transcribeAudio(path, lang)` và `textToSpeech(text, out, lang)` truyền model/language/voice/lang làm `argv`, không nối chuỗi vào script Python.
+5. `public/index.html`: thêm `<select id="language">` trên nút Start, lưu `localStorage`, gửi `language` trong FormData; đổi chữ "Hãy nói tiếng Anh!" theo tên ngôn ngữ.
+6. `.ai/SYSTEM_MAP.md`: cập nhật bước 5, 7, 8 khi merge.
+
+File dự kiến đổi: `server.js`, `public/index.html`, `.ai/SYSTEM_MAP.md`.
+
+**Reuse:** dùng lại `transcribeAudio`/`textToSpeech` hiện có, chỉ thêm tham số; không viết module mới.
+
+**Phương án đã cân nhắc:**
+- A (chọn): ô chọn ở giao diện + bảng cấu hình ở server. Rõ ràng, mỗi khâu biết chắc ngôn ngữ.
+- B: Whisper tự nhận diện ngôn ngữ, không cần ô chọn. Bị loại: người mới học phát âm chưa chuẩn nên nhận diện sai, và LLM/TTS vẫn cần biết ngôn ngữ đích.
+- C: dùng edge-tts cho ngôn ngữ ngoài tiếng Anh. Bị loại ở bước này: cần mạng, đi ngược mục tiêu chạy local; có thể làm sau nếu giọng ja/zh của Kokoro quá kém.
+
+**Ngoài phạm vi:** giữ một tiến trình Python chạy sẵn để giảm độ trễ (nên là task riêng); ngôn ngữ Kokoro không có voice (Hàn, Đức...).
+
+**Kiểm chứng** (repo chưa có test, `CONTEXT.md` § 3 mục 1, nên mọi bằng chứng là chạy thật, E1):
+- Tạo WAV mẫu bằng chính Kokoro cho từng ngôn ngữ, `curl -F audio=@… -F language=<x>` vào `/api/talk` khi LLM 9931 đang chạy; kiểm tra `userText`, `reply`, `correction` (AC2–AC4, AC8).
+- Ghi log tạm số tin nhắn và role đầu tiên gửi LLM qua 13 lượt và sau một lần đổi ngôn ngữ (AC5, AC6).
+- `curl -F language=xx` → 400 (AC7). Mở trang trong trình duyệt, đổi ngôn ngữ, tải lại (AC1).
+
+## 8. Cần anh quyết định
+
+- D1. Phần sửa lỗi (`correction`) giải thích bằng tiếng Việt cho mọi ngôn ngữ, kể cả tiếng Anh? Đề xuất: có. Hiện tại nó bằng tiếng Anh.
+- D2. Danh sách ngôn ngữ ban đầu. Đề xuất: English, 日本語, 中文, Français, Español (đều có voice trong `voices-v1.0.bin`).
+- D3. Cho phép tải model Whisper `base` (~150 MB) ở lần chạy đầu không?
