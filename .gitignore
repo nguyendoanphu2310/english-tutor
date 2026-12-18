@@ -35,3 +35,6 @@ Thumbs.db
 
 # Local tool runtime
 .github/modernize/.runtime/
+
+# AI-OS: vendored locally, never pushed (public repo)
+AI-OS/
