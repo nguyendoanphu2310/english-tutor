@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AI English Tutor</title>
+    <script src="/libs/ort.min.js"></script>
+    <script src="/libs/bundle.min.js"></script>
+    <style>
+        body {
+            font-family: system-ui, sans-serif;
+            background: #0f172a;
+            color: #f8fafc;
+            max-width: 600px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+
+        .status {
+            text-align: center;
+            padding: 16px;
+            border-radius: 12px;
+            background: #1e293b;
+            margin-bottom: 20px;
+            font-weight: bold;
+        }
+
+        .listening {
+            border: 2px solid #22c55e;
+            color: #4ade80;
+        }
+
+        .thinking {
+            border: 2px solid #eab308;
+            color: #facc15;
+        }
+
+        .chat-box {
+            display: flex;
+            flex-direction: column;
+            gap: 14px;
+        }
+
+        .msg {
+            padding: 14px;
+            border-radius: 12px;
+            line-height: 1.5;
+        }
+
+        .user {
+            background: #2563eb;
+            align-self: flex-end;
+            max-width: 85%;
+        }
+
+        .ai {
+            background: #1e293b;
+            align-self: flex-start;
+            max-width: 85%;
+        }
+
+        .correction {
+            margin-top: 8px;
+            padding-top: 8px;
+            border-top: 1px solid #334155;
+            font-size: 0.9em;
+            color: #fbbf24;
+        }
+
+        button {
+            width: 100%;
+            padding: 14px;
+            font-size: 16px;
+            border-radius: 10px;
+            border: none;
+            background: #22c55e;
+            color: #000;
+            font-weight: bold;
+            cursor: pointer;
+            margin-bottom: 16px;
+        }
+    </style>
+</head>
+
+<body>
+    <button id="startBtn">Bắt đầu cuộc gọi luyện nói</button>
+    <div id="status" class="status">Bấm nút trên để bật micro</div>
+    <div id="chat" class="chat-box"></div>
+    <audio id="player"></audio>
+
+    <script>
+        const statusEl = document.getElementById('status');
+        const chatEl = document.getElementById('chat');
+        const player = document.getElementById('player');
+        let myvad;
+
+        function float32ToWav(samples, sampleRate = 16000) {
+            const buffer = new ArrayBuffer(44 + samples.length * 2);
+            const view = new DataView(buffer);
+            const writeString = (offset, str) => { for (let i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i)); };
+            writeString(0, 'RIFF'); view.setUint32(4, 36 + samples.length * 2, true);
+            writeString(8, 'WAVE'); writeString(12, 'fmt '); view.setUint32(16, 16, true);
+            view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+            view.setUint32(24, sampleRate, true); view.setUint32(28, sampleRate * 2, true);
+            view.setUint16(32, 2, true); view.setUint16(34, 16, true);
+            writeString(36, 'data'); view.setUint32(40, samples.length * 2, true);
+            let offset = 44;
+            for (let i = 0; i < samples.length; i++, offset += 2) {
+                let s = Math.max(-1, Math.min(1, samples[i]));
+                view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
+            }
+            return new Blob([view], { type: 'audio/wav' });
+        }
+
+        function addMessage(text, isUser, correction = '') {
+            const div = document.createElement('div');
+            div.className = `msg ${isUser ? 'user' : 'ai'}`;
+            div.innerHTML = `<div>${text}</div>` + (correction ? `<div class="correction">💡 ${correction}</div>` : '');
+            chatEl.appendChild(div);
+            window.scrollTo(0, document.body.scrollHeight);
+        }
+
+        document.getElementById('startBtn').onclick = async () => {
+            document.getElementById('startBtn').style.display = 'none';
+            statusEl.textContent = 'Đang nghe... Hãy nói tiếng Anh!';
+            statusEl.className = 'status listening';
+
+            myvad = await vad.MicVAD.new({
+
+                baseAssetPath: '/libs/',
+                onnxWASMBasePath: '/libs/',
+                onSpeechStart: () => {
+                    player.pause();
+                    statusEl.textContent = 'Đang thu âm giọng anh...';
+                },
+                onSpeechEnd: async (audio) => {
+                    myvad.pause();
+                    statusEl.textContent = 'AI đang suy nghĩ...';
+                    statusEl.className = 'status thinking';
+
+                    const wavBlob = float32ToWav(audio);
+                    const formData = new FormData();
+                    formData.append('audio', wavBlob, 'speech.wav');
+
+                    try {
+                        const res = await fetch('/api/talk', { method: 'POST', body: formData });
+                        const data = await res.json();
+                        if (data.error) {
+                            statusEl.textContent = data.error;
+                            myvad.start();
+                            return;
+                        }
+                        addMessage(data.userText, true);
+                        addMessage(data.reply, false, data.correction);
+
+                        statusEl.textContent = 'AI đang trả lời...';
+                        player.src = data.audioUrl;
+                        player.play();
+                        player.onended = () => {
+                            statusEl.textContent = 'Đang nghe... Tới lượt anh!';
+                            statusEl.className = 'status listening';
+                            myvad.start();
+                        };
+                    } catch (e) {
+                        statusEl.textContent = 'Lỗi kết nối server!';
+                        myvad.start();
+                    }
+                }
+            });
+            myvad.start();
+        };
+    </script>
+</body>
+
+</html>

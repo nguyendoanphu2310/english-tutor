@@ -1,0 +1,37 @@
+# Dependencies
+node_modules/
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Local model files (too large for git, download separately)
+*.onnx
+# Small VAD models the browser loads at runtime
+!public/libs/*.onnx
+*.bin
+*.gguf
+*.safetensors
+models/
+
+# Runtime data
+uploads/
+public/*.mp3
+public/*.wav
+
+# Build output
+dist/
+build/
+
+# Logs and OS / editor files
+*.log
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Local tool runtime
+.github/modernize/.runtime/
