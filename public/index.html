@@ -80,10 +80,31 @@
             cursor: pointer;
             margin-bottom: 16px;
         }
+
+        .lang-picker {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            margin-bottom: 16px;
+        }
+
+        .lang-picker select {
+            flex: 1;
+            padding: 10px;
+            font-size: 16px;
+            border-radius: 10px;
+            background: #1e293b;
+            color: #f8fafc;
+            border: 1px solid #334155;
+        }
     </style>
 </head>
 
 <body>
+    <label class="lang-picker">Ngôn ngữ luyện nói:
+        <select id="language"></select>
+    </label>
     <button id="startBtn">Bắt đầu cuộc gọi luyện nói</button>
     <div id="status" class="status">Bấm nút trên để bật micro</div>
     <div id="chat" class="chat-box"></div>
@@ -93,7 +114,28 @@
         const statusEl = document.getElementById('status');
         const chatEl = document.getElementById('chat');
         const player = document.getElementById('player');
+        const languageEl = document.getElementById('language');
+        const LANGUAGE_KEY = 'practiceLanguage';
         let myvad;
+
+        function languageLabel() {
+            return languageEl.options[languageEl.selectedIndex]?.text || '';
+        }
+
+        async function loadLanguages() {
+            const languages = await (await fetch('/api/languages')).json();
+            for (const { code, label } of languages) {
+                languageEl.add(new Option(label, code));
+            }
+            const saved = localStorage.getItem(LANGUAGE_KEY);
+            if (saved && languages.some(l => l.code === saved)) languageEl.value = saved;
+        }
+        languageEl.onchange = () => {
+            localStorage.setItem(LANGUAGE_KEY, languageEl.value);
+            chatEl.innerHTML = '';
+            if (myvad) statusEl.textContent = `Đã đổi sang ${languageLabel()}. Hãy nói!`;
+        };
+        loadLanguages();
 
         function float32ToWav(samples, sampleRate = 16000) {
             const buffer = new ArrayBuffer(44 + samples.length * 2);
@@ -123,7 +165,7 @@
 
         document.getElementById('startBtn').onclick = async () => {
             document.getElementById('startBtn').style.display = 'none';
-            statusEl.textContent = 'Đang nghe... Hãy nói tiếng Anh!';
+            statusEl.textContent = `Đang nghe... Hãy nói ${languageLabel()}!`;
             statusEl.className = 'status listening';
 
             myvad = await vad.MicVAD.new({
@@ -141,6 +183,7 @@
 
                     const wavBlob = float32ToWav(audio);
                     const formData = new FormData();
+                    formData.append('language', languageEl.value);
                     formData.append('audio', wavBlob, 'speech.wav');
 
                     try {

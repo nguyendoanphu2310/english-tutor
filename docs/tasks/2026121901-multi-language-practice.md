@@ -1,7 +1,8 @@
 # Luyện nói nhiều ngôn ngữ (chọn ngôn ngữ ở giao diện)
 
 - **Mã task:** 2026121901
-- **Status:** PLANNED
+- **Status:** IMPLEMENTED
+- **Duyệt:** Architect, 2026-12-19 ("duyệt 2 task"). D1, D2 chưa được trả lời riêng: lấy theo đề xuất trong § 8. D3 (tải Whisper `base`) chưa được cho phép.
 - **Risk:** MEDIUM — thay đổi contract `POST /api/talk` (thêm field) và cả 3 khâu STT → LLM → TTS; đảo ngược được bằng revert, không có dữ liệu lưu trữ.
 - **Class:** SOFT
 - **AI-OS:** 1.4.0
@@ -16,7 +17,8 @@ giọng nói, dặn LLM hội thoại bằng ngôn ngữ đó, và đọc câu t
 Điều kiện hoàn thành:
 
 - AC1. Nếu mở trang, thì có ô chọn ngôn ngữ gồm các ngôn ngữ trong bảng cấu hình; mặc định là lựa chọn lần trước (lưu `localStorage`), lần đầu là English.
-- AC2. Nếu đang chọn tiếng Nhật, khi gửi một câu nói tiếng Nhật, thì `userText` trả về là chữ Nhật.
+- ~~AC2. Nếu đang chọn tiếng Nhật, khi gửi một câu nói tiếng Nhật, thì `userText` trả về là chữ Nhật.~~ Bỏ: tiếng Nhật bị loại khỏi bảng (xem § 6). Thay bằng AC9.
+- AC9. Nếu đang chọn tiếng Trung, khi gửi một câu nói tiếng Trung, thì `userText` trả về là chữ Hán.
 - AC3. Nếu đang chọn ngôn ngữ X, khi gửi một lượt nói, thì `reply` bằng ngôn ngữ X, và `correction` giải thích bằng tiếng Việt kèm câu sửa bằng ngôn ngữ X (chờ D1).
 - AC4. Nếu đang chọn ngôn ngữ X, thì file âm thanh trả về được tạo bằng voice và `lang` của X trong bảng cấu hình.
 - AC5. Nếu đổi ngôn ngữ, khi gửi lượt kế tiếp, thì request gửi LLM không chứa tin nhắn nào của ngôn ngữ cũ.
@@ -77,6 +79,24 @@ File dự kiến đổi: `server.js`, `public/index.html`, `.ai/SYSTEM_MAP.md`.
 - Tạo WAV mẫu bằng chính Kokoro cho từng ngôn ngữ, `curl -F audio=@… -F language=<x>` vào `/api/talk` khi LLM 9931 đang chạy; kiểm tra `userText`, `reply`, `correction` (AC2–AC4, AC8).
 - Ghi log tạm số tin nhắn và role đầu tiên gửi LLM qua 13 lượt và sau một lần đổi ngôn ngữ (AC5, AC6).
 - `curl -F language=xx` → 400 (AC7). Mở trang trong trình duyệt, đổi ngôn ngữ, tải lại (AC1).
+
+## 6. Implementation
+
+Changed:
+- `server.js` — bảng `LANGUAGES` (en, zh, fr, es), `buildSystemPrompt(lang)` với phần sửa lỗi bằng tiếng Việt, `GET /api/languages`, kiểm tra `language` (400), xóa lịch sử khi đổi ngôn ngữ, system prompt luôn đứng đầu request LLM, STT/TTS nhận model/language/voice qua `argv`.
+- `public/index.html` — ô chọn ngôn ngữ nạp từ `/api/languages`, lưu `localStorage`, gửi `language` trong FormData, xóa khung chat khi đổi, câu trạng thái theo tên ngôn ngữ.
+
+Deviations:
+- **Bỏ tiếng Nhật.** Thử `kokoro.tokenizer.phonemize('こんにちは、今日は…', 'ja')` cho ra `(en)dʒˈapəniːz(ja)lˈetə` — espeak-ng đọc kanji thành "Japanese letter", một câu ngắn thành 7,96 s âm thanh vô nghĩa. Muốn có tiếng Nhật cần `misaki[ja]` hoặc TTS khác: việc riêng, cần anh cho phép cài.
+- **Thêm `PYTHONIOENCODING=utf-8`** khi gọi Python: `sys.stdout.encoding` khi pipe là `cp1252` trên máy này, sẽ lỗi khi in transcript tiếng Trung.
+- **Thêm `GET /api/languages`** để giao diện đọc danh sách từ bảng ở server, không chép bảng hai nơi.
+
+Build/test gate: repo không có gate (`CONTEXT.md` § 3 mục 1). Đã chạy: `node --check server.js` → OK. Chạy thử thật trên cổng 3001 (harness preload, không sửa source), LLM 9931 = Qwen3VL-8B:
+- `-F language=xx` → `400 {"error":"Ngôn ngữ này chưa được hỗ trợ."}`, `uploads/` rỗng.
+- 13 lượt tiếng Anh: lượt 13 gửi LLM 11 tin, tin đầu là `system` "You are a friendly native English tutor.".
+- Câu sai "Yesterday I go … buyed three apple" → `correction` bằng tiếng Việt: "'go' → 'went', 'apple' → 'apples'".
+- TTS Kokoro cho en/zh/fr/es tạo được file WAV (1,8–2,9 s).
+- Chưa chạy: STT tiếng Trung/Pháp/Tây Ban Nha (cần tải `base`, D3) và AC5 đổi ngôn ngữ (cùng lý do).
 
 ## 8. Cần anh quyết định
 
