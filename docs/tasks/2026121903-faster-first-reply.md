@@ -1,7 +1,8 @@
 # Nghe AI trả lời sớm hơn: giữ Whisper/Kokoro chạy sẵn, đọc câu trả lời trước phần sửa lỗi
 
 - **Mã task:** 2026121903
-- **Status:** PLANNED
+- **Status:** IMPLEMENTED
+- **Duyệt:** Architect, 2026-12-19 ("duyệt").
 - **Risk:** MEDIUM — đổi contract `POST /api/talk` từ một JSON sang luồng sự kiện, và thêm một tiến trình Python sống lâu; đảo ngược được bằng revert.
 - **Class:** SOFT
 - **AI-OS:** 1.4.0
@@ -58,3 +59,24 @@ Giữ model Qwen4-35B-A3B vì sửa lỗi tốt hơn, nhưng giảm thời gian 
 **Ngoài phạm vi:** sửa `D:\AI\start-study-english.bat` (ngoài repo).
 
 **Kiểm chứng:** script gửi WAV mẫu vào `/api/talk`, đo mốc thời gian từng sự kiện trước và sau khi sửa (AC1–AC3); hủy request ở từng giai đoạn rồi xem tin gửi LLM (AC4); kill worker (AC5); LLM giả trả lỗi (AC6); tắt server, xem tiến trình (AC7). Nói chen bằng micro thật: anh thử.
+
+## 6. Implementation
+
+Changed:
+- `speech_worker.py` (mới) — giữ Whisper và Kokoro trong bộ nhớ; nhận lệnh qua stdin, trả qua stdout.
+- `server.js` — gọi worker thay cho Python mỗi lượt; stream LLM; trả sự kiện `heard`, `reply`, `correction`, `done`, `error`; lịch sử lưu theo lượt có id; các lượt xử lý LLM lần lượt.
+- `public/index.html` — đọc luồng sự kiện, đọc câu trả lời trước, thêm phần sửa lỗi sau; gộp trạng thái lượt vào `current`.
+- `.ai/SYSTEM_MAP.md` — đường đi mới của một lượt.
+
+Deviations:
+- `replaceTurns` là danh sách id (không phải một id): một lượt có thể bị chen nhiều lần trước khi trả lời xong.
+- Chữ của người dùng và LLM hiện bằng `textContent` thay cho `innerHTML`, vì phần hiện bong bóng phải viết lại.
+- Xóa hàm edge-tts đã bị comment trong `server.js`, nằm giữa đoạn được thay.
+- Sửa luôn lỗi của 2026121902: bật lại công tắc nói chen khi AI đang đọc thì micro không mở lại.
+
+Gate: không có (`CONTEXT.md` § 3 mục 1). `node --check server.js` OK. Chạy thật ở cổng 3001, 35B với cấu hình hiện tại, 5 WAV do Kokoro đọc:
+- Tới lúc có `audioUrl`: trung vị 16,5 s → 6,7 s (6,3–10,1). Cả lượt: 16,5 s → 9,3 s. (AC1)
+- Log nạp model: một dòng mỗi model qua 5 lượt. (AC2)
+- Trình duyệt với VAD giả lập, LLM thật: `reply` hiện và đọc trước, `correction` vào cùng bong bóng (AC3); chen khi đang nghĩ, khi phần sửa lỗi chưa xong, khi đã xong → log LLM mỗi lần chỉ có một tin `user` đã ghép (AC4).
+- Kill worker giữa lượt → `error`, lượt sau chạy được (AC5). LLM giả trả 500, chữ không phải JSON, đứt giữa chừng → báo lỗi, trang nghe tiếp (AC6). Kill server → 0 tiến trình worker (AC7).
+- Chưa thử: micro thật, loa ngoài, Safari.

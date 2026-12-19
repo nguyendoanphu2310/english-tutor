@@ -96,7 +96,7 @@ Build/test gate: repo không có gate (`CONTEXT.md` § 3 mục 1). Đã chạy: 
 - 13 lượt tiếng Anh: lượt 13 gửi LLM 11 tin, tin đầu là `system` "You are a friendly native English tutor.".
 - Câu sai "Yesterday I go … buyed three apple" → `correction` bằng tiếng Việt: "'go' → 'went', 'apple' → 'apples'".
 - TTS Kokoro cho en/zh/fr/es tạo được file WAV (1,8–2,9 s).
-- Chưa chạy: STT tiếng Trung/Pháp/Tây Ban Nha (cần tải `base`, D3) và AC5 đổi ngôn ngữ (cùng lý do).
+- Bổ sung sau, khi `base` đã có trên máy: tiếng Pháp và Tây Ban Nha nghe đúng câu mẫu, đổi ngôn ngữ thì LLM chỉ nhận lượt mới (AC5). **Tiếng Trung nghe sai câu mẫu** (`你好，你今天过得怎么样` → `你要你今天過得 聖某一樣`); chưa rõ do giọng Kokoro hay do Whisper `base`, nên AC9 chưa đạt.
 
 ## 8. Cần anh quyết định
 

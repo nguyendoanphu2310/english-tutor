@@ -147,7 +147,7 @@
             if (myvad) {
                 interrupt();
                 pendingSegments = [];
-                replaceLast = false;
+                pendingTurnIds = [];
             }
             localStorage.setItem(LANGUAGE_KEY, languageEl.value);
             chatEl.innerHTML = '';
@@ -173,13 +173,21 @@
             return new Blob([view], { type: 'audio/wav' });
         }
 
-        function addMessage(text, isUser, correction = '') {
+        function addMessage(text, isUser) {
             const div = document.createElement('div');
             div.className = `msg ${isUser ? 'user' : 'ai'}`;
-            div.innerHTML = `<div>${text}</div>` + (correction ? `<div class="correction">💡 ${correction}</div>` : '');
+            addLine(div, text);
             chatEl.appendChild(div);
             window.scrollTo(0, document.body.scrollHeight);
             return div;
+        }
+
+        function addLine(bubble, text, className = '') {
+            const line = document.createElement('div');
+            line.className = className;
+            line.textContent = text;
+            bubble.appendChild(line);
+            window.scrollTo(0, document.body.scrollHeight);
         }
 
         // A pause shorter than this does not end the turn (library default 1400 ms).
@@ -190,12 +198,10 @@
         bargeInEl.checked = localStorage.getItem(BARGE_IN_KEY) !== '0';
         bargeInEl.onchange = () => localStorage.setItem(BARGE_IN_KEY, bargeInEl.checked ? '1' : '0');
 
-        // State of the turn the AI has not finished answering yet.
+        // The turn the user can still add to: from sending it until its reply has been played.
         let pendingSegments = [];   // every speech segment of that turn, merged before sending
-        let inFlight = null;        // AbortController of the request being processed
-        let speaking = false;       // the AI's reply is playing
-        let playedBubbles = [];     // bubbles of the reply being played, removed if interrupted
-        let replaceLast = false;    // the server already saved the turn we are re-asking
+        let pendingTurnIds = [];    // ids the server gave its attempts, replaced by the merged one
+        let current = null;         // { controller, bubbles, micPaused } of the latest attempt
 
         function listening(text = 'Đang nghe... Tới lượt anh!') {
             statusEl.textContent = text;
@@ -204,18 +210,13 @@
 
         // Stop whatever the AI is doing for the current turn; the user is still talking.
         function interrupt() {
-            if (inFlight) {
-                inFlight.abort();
-                inFlight = null;
-            }
-            if (speaking) {
-                player.pause();
-                speaking = false;
-                playedBubbles.forEach(el => el.remove());
-                playedBubbles = [];
-                replaceLast = true;
-                if (!bargeInEl.checked) myvad.start();
-            }
+            if (!current) return;
+            const { controller, bubbles, micPaused } = current;
+            current = null;
+            controller.abort();
+            bubbles.forEach(el => el.remove());
+            player.pause();
+            if (micPaused) myvad.start();
         }
 
         function mergeSegments(segments) {
@@ -230,54 +231,86 @@
             return merged;
         }
 
+        async function* readEvents(res) {
+            let buffer = '';
+            for await (const chunk of streamText(res.body)) {
+                buffer += chunk;
+                const lines = buffer.split('\n');
+                buffer = lines.pop();
+                for (const line of lines) yield JSON.parse(line);
+            }
+        }
+
+        // A reader loop, because Safari cannot iterate a ReadableStream with for await.
+        async function* streamText(body) {
+            const reader = body.pipeThrough(new TextDecoderStream()).getReader();
+            for (let part = await reader.read(); !part.done; part = await reader.read()) yield part.value;
+        }
+
         async function sendTurn() {
-            const controller = new AbortController();
-            inFlight = controller;
+            const turn = { controller: new AbortController(), bubbles: [], micPaused: false };
+            current = turn;
             statusEl.textContent = pendingSegments.length > 1 ? 'AI đang suy nghĩ lại cả câu...' : 'AI đang suy nghĩ...';
             statusEl.className = 'status thinking';
 
             const formData = new FormData();
             formData.append('language', languageEl.value);
-            formData.append('replace', replaceLast ? '1' : '0');
+            formData.append('replaceTurns', pendingTurnIds.join(','));
             formData.append('audio', float32ToWav(mergeSegments(pendingSegments)), 'speech.wav');
 
+            let aiBubble = null;
+            let finished = false;
             try {
-                const res = await fetch('/api/talk', { method: 'POST', body: formData, signal: controller.signal });
-                const data = await res.json();
-                if (controller !== inFlight) return;
-                inFlight = null;
-                if (data.error) {
-                    pendingSegments = [];
-                    replaceLast = false;
-                    listening(data.error);
-                    return;
+                const res = await fetch('/api/talk', { method: 'POST', body: formData, signal: turn.controller.signal });
+                for await (const event of readEvents(res)) {
+                    if (turn.controller.signal.aborted) return;
+                    if (event.type === 'heard') {
+                        pendingTurnIds.push(event.turnId);
+                        turn.bubbles.push(addMessage(event.userText, true));
+                    } else if (event.type === 'reply') {
+                        aiBubble = addMessage(event.reply, false);
+                        turn.bubbles.push(aiBubble);
+                        playReply(turn, event.audioUrl);
+                    } else if (event.type === 'correction') {
+                        if (event.correction) addLine(aiBubble, `💡 ${event.correction}`, 'correction');
+                    } else if (event.type === 'done') {
+                        finished = true;
+                    } else if (event.type === 'error') {
+                        throw new Error(event.error);
+                    }
                 }
-                // The server has saved this turn. pendingSegments stay until playback ends, so an
-                // interruption can still merge them with what the user adds.
-                replaceLast = false;
-                playedBubbles = [addMessage(data.userText, true), addMessage(data.reply, false, data.correction)];
-
-                speaking = true;
-                statusEl.textContent = 'AI đang trả lời...';
-                if (!bargeInEl.checked) myvad.pause();
-                player.src = data.audioUrl;
-                player.play();
+                if (!finished) throw new Error('Lỗi kết nối server!');
             } catch (e) {
-                if (e.name === 'AbortError' || controller !== inFlight) return;
-                inFlight = null;
-                pendingSegments = [];
-                listening('Lỗi kết nối server!');
+                if (turn.controller.signal.aborted) return;
+                const message = e instanceof TypeError ? 'Lỗi kết nối server!' : e.message;
+                // With a reply already shown, only the correction is missing; let it keep playing.
+                if (aiBubble) addLine(aiBubble, `💡 Không lấy được phần sửa lỗi (${message})`, 'correction');
+                else endTurn(turn, message);
             }
         }
 
-        player.onended = () => {
-            if (!speaking) return;
-            speaking = false;
-            playedBubbles = [];
+        function playReply(turn, audioUrl) {
+            statusEl.textContent = 'AI đang trả lời...';
+            if (!bargeInEl.checked) {
+                turn.micPaused = true;
+                myvad.pause();
+            }
+            player.onended = () => endTurn(turn);
+            player.onerror = () => endTurn(turn, 'Không phát được âm thanh. Tới lượt anh!');
+            player.src = audioUrl;
+            // Rejects when interrupted (turn is no longer current) or when playback is blocked.
+            player.play().catch(() => endTurn(turn, 'Không phát được âm thanh. Tới lượt anh!'));
+        }
+
+        // What the user says next is a new turn. A correction still on its way keeps arriving.
+        function endTurn(turn, message) {
+            if (current !== turn) return;
+            current = null;
             pendingSegments = [];
-            listening();
-            if (!bargeInEl.checked) myvad.start();
-        };
+            pendingTurnIds = [];
+            listening(message);
+            if (turn.micPaused) myvad.start();
+        }
 
         document.getElementById('startBtn').onclick = async () => {
             document.getElementById('startBtn').style.display = 'none';
@@ -288,11 +321,11 @@
                 onnxWASMBasePath: '/libs/',
                 redemptionMs: REDEMPTION_MS,
                 onSpeechStart: () => {
-                    if (!inFlight && !speaking) statusEl.textContent = 'Đang thu âm giọng anh...';
+                    if (!current) statusEl.textContent = 'Đang thu âm giọng anh...';
                 },
                 // Fires only after minSpeechMs of speech, so a cough does not stop the AI.
                 onSpeechRealStart: () => {
-                    if (inFlight || speaking) {
+                    if (current) {
                         interrupt();
                         listening('Đang nghe tiếp...');
                     }

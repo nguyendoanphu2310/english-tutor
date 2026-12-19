@@ -1,6 +1,7 @@
 const express = require('express');
 const multer = require('multer');
-const { execFile } = require('child_process');
+const { spawn } = require('child_process');
+const readline = require('readline');
 const fs = require('fs');
 const path = require('path');
 
@@ -19,7 +20,8 @@ const LANGUAGES = {
     es: { name: 'Spanish', label: 'Español', whisperModel: 'base', whisperLang: 'es', voice: 'ef_dora', kokoroLang: 'es' },
 };
 const DEFAULT_LANGUAGE = 'en';
-const HISTORY_SENT_TO_LLM = 10;
+const TURNS_SENT_TO_LLM = 5;
+const TTS_FILE_LIFETIME_MS = 60000;
 
 function buildSystemPrompt(lang) {
     const { name } = LANGUAGES[lang];
@@ -32,154 +34,193 @@ ALWAYS respond in valid JSON format with exactly two keys:
 }`;
 }
 
-// Python's piped stdout defaults to the locale code page (cp1252 here), which cannot print
-// Japanese or Chinese transcripts.
-const PYTHON_ENV = { ...process.env, PYTHONIOENCODING: 'utf-8' };
-
 // Single-user prototype: one conversation, reset when the practice language changes.
-let chatHistory = [];
+let turns = []; // answered turns: { id, user, assistant }
 let currentLanguage = DEFAULT_LANGUAGE;
+let nextTurnId = 1;
+// Settles when the latest turn has been saved or dropped, so the next one sees a complete history.
+let previousTurn = Promise.resolve();
+
+let speechWorker = null;
+
+function startSpeechWorker() {
+    const child = spawn('python', ['speech_worker.py'], { cwd: __dirname, stdio: ['pipe', 'pipe', 'inherit'] });
+    const worker = { child, pending: new Map(), nextId: 1 };
+    const fail = (reason) => {
+        if (speechWorker === worker) speechWorker = null; // the next request starts a new one
+        worker.pending.forEach(({ reject }) => reject(new Error(reason)));
+        worker.pending.clear();
+    };
+    child.on('error', (err) => fail(`Cannot start speech worker: ${err.message}`));
+    child.on('exit', (code) => fail(`Speech worker exited (${code})`));
+    child.stdin.on('error', () => {}); // a dead worker is reported by 'exit'
+    readline.createInterface({ input: child.stdout }).on('line', (line) => {
+        const { id, result, error } = JSON.parse(line);
+        const request = worker.pending.get(id);
+        worker.pending.delete(id);
+        if (error) request?.reject(new Error(error));
+        else request?.resolve(result);
+    });
+    return worker;
+}
+
+function callSpeechWorker(command, args) {
+    speechWorker ??= startSpeechWorker();
+    const { child, pending } = speechWorker;
+    const id = speechWorker.nextId++;
+    return new Promise((resolve, reject) => {
+        pending.set(id, { resolve, reject });
+        child.stdin.write(JSON.stringify({ id, command, args }) + '\n');
+    });
+}
 
 function transcribeAudio(filePath, lang) {
     const { whisperModel, whisperLang } = LANGUAGES[lang];
-    return new Promise((resolve, reject) => {
-        const pyScript = `
-import sys
-from faster_whisper import WhisperModel
-model = WhisperModel(sys.argv[2], device="cpu", compute_type="int8")
-segments, _ = model.transcribe(sys.argv[1], language=sys.argv[3])
-print(" ".join([s.text for s in segments]).strip())
-`;
-        execFile('python', ['-c', pyScript, filePath, whisperModel, whisperLang], { env: PYTHON_ENV }, (err, stdout, stderr) => {
-            if (err) return reject(stderr || err);
-            resolve(stdout.trim());
-        });
-    });
+    return callSpeechWorker('transcribe', { path: filePath, model: whisperModel, lang: whisperLang });
 }
 
-/* function textToSpeech(text, outPath) {
-    return new Promise((resolve, reject) => {
-        execFile('edge-tts', ['--voice', 'en-US-AriaNeural', '--text', text, '--write-media', outPath], (err) => {
-            if (err) return reject(err);
-            resolve(outPath);
-        });
-    });
-} */
 function textToSpeech(text, outPath, lang) {
     const { voice, kokoroLang } = LANGUAGES[lang];
-    return new Promise((resolve, reject) => {
-        const pyScript = `
-import sys, soundfile as sf
-from kokoro_onnx import Kokoro
-kokoro = Kokoro("kokoro-v1.0.onnx", "voices-v1.0.bin")
-samples, sample_rate = kokoro.create(sys.argv[1], voice=sys.argv[3], speed=1.0, lang=sys.argv[4])
-sf.write(sys.argv[2], samples, sample_rate)
-`;
-        execFile('python', ['-c', pyScript, text, outPath, voice, kokoroLang], { env: PYTHON_ENV }, (err, stdout, stderr) => {
-            if (err) return reject(stderr || err);
-            resolve(outPath);
-        });
-    });
+    return callSpeechWorker('speak', { text, path: outPath, voice, lang: kokoroLang });
 }
+
+// Streams the LLM answer and calls onText with everything received so far.
+async function streamChat(messages, signal, onText) {
+    const res = await fetch('http://localhost:9931/v1/chat/completions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+            messages,
+            stream: true,
+            temperature: 0.7,
+            chat_template_kwargs: { enable_thinking: false },
+            response_format: { type: 'json_object' }
+        }),
+        signal
+    });
+    if (!res.ok) throw new Error(`LLM returned ${res.status}: ${await res.text()}`);
+
+    let text = '';
+    let buffer = '';
+    for await (const chunk of res.body.pipeThrough(new TextDecoderStream())) {
+        buffer += chunk;
+        const lines = buffer.split('\n');
+        buffer = lines.pop();
+        for (const line of lines) {
+            if (!line.startsWith('data: ') || line.startsWith('data: [DONE]')) continue;
+            const event = JSON.parse(line.slice('data: '.length));
+            if (event.error) throw new Error(`LLM stream error: ${JSON.stringify(event.error)}`);
+            const delta = event.choices[0]?.delta?.content;
+            if (delta) {
+                text += delta;
+                onText(text);
+            }
+        }
+    }
+    return text;
+}
+
+// The finished "reply" string of a JSON object that may still be streaming, or null.
+function completedReply(partialJson) {
+    const match = partialJson.match(/"reply"\s*:\s*("(?:[^"\\]|\\.)*")/);
+    return match ? JSON.parse(match[1]) : null;
+}
+
+async function createReplyAudio(reply, lang) {
+    const name = `reply_${Date.now()}.wav`;
+    const fullPath = path.join(__dirname, 'public', name);
+    await textToSpeech(reply, fullPath, lang);
+    setTimeout(() => fs.rmSync(fullPath, { force: true }), TTS_FILE_LIFETIME_MS);
+    return `/${name}`;
+}
+
 app.get('/api/languages', (req, res) => {
     res.json(Object.entries(LANGUAGES).map(([code, { label }]) => ({ code, label })));
 });
 
+// Responds with one JSON event per line: heard, reply, correction, done; or error.
 app.post('/api/talk', upload.single('audio'), async (req, res) => {
     // The page cancels a turn when the user keeps talking; stop work for it and record nothing.
-    const llmAbort = new AbortController();
-    let aborted = false;
+    const cancel = new AbortController();
     res.on('close', () => {
-        if (!res.writableFinished) {
-            aborted = true;
-            llmAbort.abort();
-        }
+        if (!res.writableFinished) cancel.abort();
     });
+    const { signal } = cancel;
+    const send = (event) => {
+        if (!signal.aborted && !res.writableEnded) res.write(JSON.stringify(event) + '\n');
+    };
+    res.type('application/x-ndjson');
 
+    let finishTurn = () => {};
     try {
         const lang = req.body.language || DEFAULT_LANGUAGE;
         if (!Object.hasOwn(LANGUAGES, lang)) {
-            if (req.file) fs.unlinkSync(req.file.path);
-            return res.status(400).json({ error: 'Ngôn ngữ này chưa được hỗ trợ.' });
+            res.status(400);
+            return send({ type: 'error', error: 'Ngôn ngữ này chưa được hỗ trợ.' });
         }
+
+        const userText = await transcribeAudio(path.resolve(req.file.path), lang);
+        signal.throwIfAborted();
+        if (!userText) {
+            return send({ type: 'error', error: 'Không nghe rõ, anh nói lại nhé.' });
+        }
+        const turnId = String(nextTurnId++);
+        send({ type: 'heard', turnId, userText });
+
+        const waitFor = previousTurn;
+        previousTurn = new Promise((resolve) => { finishTurn = resolve; });
+        await waitFor;
+        signal.throwIfAborted();
+
         if (lang !== currentLanguage) {
-            chatHistory = [];
+            turns = [];
             currentLanguage = lang;
         }
+        // The user kept talking over these turns; this one asks them again, merged. Only the
+        // latest can have been saved: each one replaced the one before it.
+        const replaced = (req.body.replaceTurns || '').split(',');
+        const history = replaced.includes(turns.at(-1)?.id) ? turns.slice(0, -1) : turns;
 
-        const audioPath = req.file.path;
-        const userText = await transcribeAudio(audioPath, lang);
-        fs.unlinkSync(audioPath);
-        if (aborted) return console.log('Turn cancelled after STT');
+        const messages = [
+            { role: 'system', content: buildSystemPrompt(lang) },
+            ...history.slice(-TURNS_SENT_TO_LLM).flatMap((turn) => [
+                { role: 'user', content: turn.user },
+                { role: 'assistant', content: turn.assistant }
+            ]),
+            { role: 'user', content: userText }
+        ];
 
-        if (!userText) {
-            return res.json({ error: 'Không nghe rõ, anh nói lại nhé.' });
-        }
-
-        // replace=1: this turn re-asks the last answered turn, merged with what the user added.
-        const history = [...chatHistory];
-        if (req.body.replace === '1' && history.at(-1)?.role === 'assistant') {
-            history.splice(-2, 2);
-        }
-        history.push({ role: 'user', content: userText });
-
-        // Gọi thẳng vào port 9931 đang chạy trên máy anh
-        const llmRes = await fetch('http://localhost:9931/v1/chat/completions', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                messages: [
-                    { role: 'system', content: buildSystemPrompt(lang) },
-                    ...history.slice(-HISTORY_SENT_TO_LLM)
-                ],
-                temperature: 0.7,
-                chat_template_kwargs: { enable_thinking: false },
-                response_format: { type: 'json_object' }
-            }),
-            signal: llmAbort.signal
+        // Speak the reply as soon as it is complete, while the correction is still being written.
+        let replySent = null;
+        const answer = await streamChat(messages, signal, (text) => {
+            if (replySent) return;
+            const reply = completedReply(text);
+            if (!reply) return;
+            replySent = createReplyAudio(reply, lang).then((audioUrl) => send({ type: 'reply', reply, audioUrl }));
+            replySent.catch(() => {}); // reported where it is awaited below
         });
+        signal.throwIfAborted();
+        if (!replySent) throw new Error(`LLM answer has no reply: ${answer}`);
+        const { correction = '' } = JSON.parse(answer);
 
-        const llmData = await llmRes.json();
-        if (aborted) return console.log('Turn cancelled after LLM');
-        const rawContent = llmData.choices[0].message.content;
-        history.push({ role: 'assistant', content: rawContent });
+        turns = [...history, { id: turnId, user: userText, assistant: answer }];
+        finishTurn();
 
-        let parsed;
-        try {
-            parsed = JSON.parse(rawContent);
-        } catch {
-            parsed = { reply: rawContent, correction: '' };
-        }
-
-        const ttsFile = `reply_${Date.now()}.wav`;
-        const ttsFullPath = path.join(__dirname, 'public', ttsFile);
-        // await textToSpeech(parsed.reply, ttsFullPath);
-
-
-        await textToSpeech(parsed.reply, ttsFullPath, lang);
-        // Tự động xóa file mp3 sau 60 giây cho sạch ổ cứng
-        setTimeout(() => {
-            if (fs.existsSync(ttsFullPath)) fs.unlinkSync(ttsFullPath);
-        }, 60000);
-        if (aborted) {
-            fs.unlinkSync(ttsFullPath);
-            return console.log('Turn cancelled during TTS');
-        }
-
-        chatHistory = history;
-
-        res.json({
-            userText,
-            reply: parsed.reply,
-            correction: parsed.correction,
-            audioUrl: `/${ttsFile}`
-        });
+        await replySent;
+        send({ type: 'correction', correction });
+        send({ type: 'done' });
     } catch (error) {
-        if (aborted) return console.log('Turn cancelled');
+        if (signal.aborted) return console.log('Turn cancelled');
         console.error(error);
-        res.status(500).json({ error: 'Lỗi xử lý AI' });
+        send({ type: 'error', error: 'Lỗi xử lý AI' });
+    } finally {
+        finishTurn();
+        if (req.file) fs.rmSync(req.file.path, { force: true });
+        res.end();
     }
 });
+
+speechWorker = startSpeechWorker(); // load the models before the first turn
 
 app.listen(3000, '0.0.0.0', () => {
     console.log('App luyen noi dang chay tai: http://localhost:3000');

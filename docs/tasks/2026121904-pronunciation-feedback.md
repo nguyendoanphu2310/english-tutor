@@ -1,7 +1,8 @@
 # Chấm phát âm tiếng Anh từ âm thanh thật
 
 - **Mã task:** 2026121904
-- **Status:** PLANNED
+- **Status:** APPROVED
+- **Duyệt:** Architect, 2026-12-19 ("duyệt"), gồm cả việc tải model âm vị 318 MB.
 - **Risk:** MEDIUM — thêm một khâu và một sự kiện mới vào `/api/talk`; tắt hoặc revert được.
 - **Class:** SOFT
 - **AI-OS:** 1.4.0
