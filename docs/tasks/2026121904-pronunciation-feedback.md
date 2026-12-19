@@ -1,7 +1,7 @@
 # Chấm phát âm tiếng Anh từ âm thanh thật
 
 - **Mã task:** 2026121904
-- **Status:** APPROVED
+- **Status:** IMPLEMENTED
 - **Duyệt:** Architect, 2026-12-19 ("duyệt"), gồm cả việc tải model âm vị 318 MB.
 - **Risk:** MEDIUM — thêm một khâu và một sự kiện mới vào `/api/talk`; tắt hoặc revert được.
 - **Class:** SOFT
@@ -52,3 +52,27 @@ Chỉ ra những từ anh phát âm sai, dựa trên âm thanh chứ không dự
 ## 8. Cần anh quyết định
 
 - D1. Cho phép tải file model âm vị int8 (318 MB) từ Hugging Face, link ở § 3?
+
+## 6. Implementation
+
+Changed:
+- `pronunciation.py` (mới) — nhận dạng âm, căn với phiên âm espeak của từng từ, lọc các khác biệt mà người bản xứ cũng có.
+- `speech_worker.py` — lệnh `pronounce`; thiếu model thì tắt riêng phần này.
+- `server.js` — sự kiện `pronunciation` sau khi có âm thanh trả lời, chỉ tiếng Anh, tối đa 3 từ.
+- `public/index.html` — hiện từ sai dưới câu của người dùng.
+- `.ai/SYSTEM_MAP.md`.
+
+Deviations:
+- File `int8` đã tải không chạy được trên CPU: onnxruntime báo `NOT_IMPLEMENTED … ConvInteger`. Đã chuyển trọng số của các lớp ConvInteger từ int8 sang uint8 ngay trên máy (cộng 128 vào trọng số và zero point, phép tính không đổi), lưu thành `model_uint8.onnx`. Repo gốc có sẵn file `onnx/model_uint8.onnx` cho máy khác; chưa thử file đó.
+- Chỉ báo lỗi phụ âm. Nguyên âm khác nhau nhiều giữa các giọng nên báo sẽ nhầm nhiều. Không báo cho từ chức năng (`the`, `of`…), và bỏ qua t/d với z/s.
+
+Gate: không có. `node --check server.js` OK. Đo bằng giọng máy Kokoro, **chưa có giọng người thật**:
+- Đọc đúng, 10 câu × 4 giọng: 2 báo nhầm trên 400 từ.
+- Đọc sai có chủ ý, 2 giọng: θ→t bắt 11/12, ʃ→s 13/18, f→p 16/24, v→b 5/16.
+- AC1: 0 từ bị báo. AC2: `think` /θ/→/t/, `very` /v/→/b/.
+- AC3: tới lúc có tiếng AI, trung vị 5 lượt: tắt 7,2 s, bật 6,8 s (chênh do LLM trả lời dài ngắn khác nhau); kết quả chấm tới sau đó ~0,5 s.
+- AC4: thiếu file model → hội thoại chạy, server gửi `mistakes: null` (dòng "Không chấm được phát âm" chưa xem trên trình duyệt). AC5: lượt tiếng Pháp không có sự kiện `pronunciation`.
+- AC6: **chưa làm**, cần anh đọc bằng giọng thật.
+
+Giới hạn đã thấy: bỏ phụ âm cuối (`like` → `lie`) thì Whisper ghi luôn thành từ khác, nên không bị báo.
+RAM: worker dùng 1,2 GB; khi chạy cùng 35B máy còn trống 3,6 GB.

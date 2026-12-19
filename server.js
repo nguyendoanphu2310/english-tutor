@@ -12,9 +12,10 @@ app.use(express.json());
 
 // The one place a practice language is defined. whisperModel "base.en" is English-only;
 // "base" is multilingual. voice ids come from voices-v1.0.bin, kokoroLang is an espeak-ng code.
+// checkPronunciation: pronunciation.py only knows English.
 // Japanese is left out: espeak-ng reads kanji as "Japanese letter", so Kokoro cannot speak it here.
 const LANGUAGES = {
-    en: { name: 'English', label: 'English', whisperModel: 'base.en', whisperLang: 'en', voice: 'af_heart', kokoroLang: 'en-us' },
+    en: { name: 'English', label: 'English', whisperModel: 'base.en', whisperLang: 'en', voice: 'af_heart', kokoroLang: 'en-us', checkPronunciation: true },
     zh: { name: 'Mandarin Chinese', label: '中文', whisperModel: 'base', whisperLang: 'zh', voice: 'zf_xiaobei', kokoroLang: 'cmn' },
     fr: { name: 'French', label: 'Français', whisperModel: 'base', whisperLang: 'fr', voice: 'ff_siwis', kokoroLang: 'fr-fr' },
     es: { name: 'Spanish', label: 'Español', whisperModel: 'base', whisperLang: 'es', voice: 'ef_dora', kokoroLang: 'es' },
@@ -22,6 +23,7 @@ const LANGUAGES = {
 const DEFAULT_LANGUAGE = 'en';
 const TURNS_SENT_TO_LLM = 5;
 const TTS_FILE_LIFETIME_MS = 60000;
+const MAX_PRONUNCIATION_MISTAKES = 3;
 
 function buildSystemPrompt(lang) {
     const { name } = LANGUAGES[lang];
@@ -84,6 +86,17 @@ function textToSpeech(text, outPath, lang) {
     return callSpeechWorker('speak', { text, path: outPath, voice, lang: kokoroLang });
 }
 
+// Event with the mispronounced words; mistakes is null when they could not be checked.
+async function checkPronunciation(filePath, userText) {
+    try {
+        const mistakes = await callSpeechWorker('pronounce', { path: filePath, text: userText });
+        return { type: 'pronunciation', mistakes: mistakes.slice(0, MAX_PRONUNCIATION_MISTAKES) };
+    } catch (error) {
+        console.error('Pronunciation check failed:', error.message);
+        return { type: 'pronunciation', mistakes: null };
+    }
+}
+
 // Streams the LLM answer and calls onText with everything received so far.
 async function streamChat(messages, signal, onText) {
     const res = await fetch('http://localhost:9931/v1/chat/completions', {
@@ -138,7 +151,8 @@ app.get('/api/languages', (req, res) => {
     res.json(Object.entries(LANGUAGES).map(([code, { label }]) => ({ code, label })));
 });
 
-// Responds with one JSON event per line: heard, reply, correction, done; or error.
+// Responds with one JSON event per line: heard, reply, pronunciation (English), correction, done;
+// or error.
 app.post('/api/talk', upload.single('audio'), async (req, res) => {
     // The page cancels a turn when the user keeps talking; stop work for it and record nothing.
     const cancel = new AbortController();
@@ -159,7 +173,8 @@ app.post('/api/talk', upload.single('audio'), async (req, res) => {
             return send({ type: 'error', error: 'Ngôn ngữ này chưa được hỗ trợ.' });
         }
 
-        const userText = await transcribeAudio(path.resolve(req.file.path), lang);
+        const audioPath = path.resolve(req.file.path);
+        const userText = await transcribeAudio(audioPath, lang);
         signal.throwIfAborted();
         if (!userText) {
             return send({ type: 'error', error: 'Không nghe rõ, anh nói lại nhé.' });
@@ -192,12 +207,17 @@ app.post('/api/talk', upload.single('audio'), async (req, res) => {
 
         // Speak the reply as soon as it is complete, while the correction is still being written.
         let replySent = null;
+        let pronunciationSent = null;
         const answer = await streamChat(messages, signal, (text) => {
             if (replySent) return;
             const reply = completedReply(text);
             if (!reply) return;
             replySent = createReplyAudio(reply, lang).then((audioUrl) => send({ type: 'reply', reply, audioUrl }));
-            replySent.catch(() => {}); // reported where it is awaited below
+            // After the reply audio, so that checking never delays it.
+            pronunciationSent = replySent.then(async () => {
+                if (LANGUAGES[lang].checkPronunciation && !signal.aborted) send(await checkPronunciation(audioPath, userText));
+            });
+            pronunciationSent.catch(() => {}); // a failed reply is reported where it is awaited below
         });
         signal.throwIfAborted();
         if (!replySent) throw new Error(`LLM answer has no reply: ${answer}`);
@@ -208,6 +228,7 @@ app.post('/api/talk', upload.single('audio'), async (req, res) => {
 
         await replySent;
         send({ type: 'correction', correction });
+        await pronunciationSent;
         send({ type: 'done' });
     } catch (error) {
         if (signal.aborted) return console.log('Turn cancelled');

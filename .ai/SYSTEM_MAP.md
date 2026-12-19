@@ -24,10 +24,12 @@ Node (server.js, Express 5, :3000 on 0.0.0.0)          response = one JSON event
         system prompt + last 5 turns + this one; expects {"reply", "correction"} in that order
  8  TTS as soon as "reply" is complete: speech_worker.py `speak` (Kokoro)
         → public/reply_<ms>.wav (deleted after 60 s)     → reply {reply, audioUrl}
+    then, English only: speech_worker.py `pronounce` (pronunciation.py, wav2vec2 phonemes vs espeak)
+                                                         → pronunciation {mistakes}
  9  whole answer received: turn saved                    → correction, done
         │
 Browser
-10  plays the reply, adds the correction to the same bubble
+10  plays the reply, adds the correction to the same bubble and mispronounced words to the user's
     user speaks before playback ends → request aborted, bubbles removed, back to 2 merged
 ```
 
@@ -40,4 +42,5 @@ External processes the server needs, none started by this repo:
 |---|---|---|
 | Python with `faster_whisper` | `python` on PATH | models `base.en`, `base` downloaded by the library on first use |
 | Python with `kokoro_onnx`, `soundfile` | `python` on PATH | `kokoro-v1.0.onnx`, `voices-v1.0.bin` relative to the server's cwd; git-ignored |
+| Phoneme model | `models/wav2vec2-espeak/model_uint8.onnx` + `vocab.json` (git-ignored) | from Hugging Face `onnx-community/wav2vec2-lv-60-espeak-cv-ft-ONNX`; the `int8` file does not run on onnxruntime CPU. Missing → feedback off, conversation unaffected |
 | OpenAI-compatible LLM server | `localhost:9931` | llama.cpp `llama-server` with Qwen4-35B-A3B, started by hand |

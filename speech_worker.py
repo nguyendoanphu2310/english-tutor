@@ -1,4 +1,4 @@
-"""Speech-to-text and text-to-speech for server.js, kept alive so models load once.
+"""Speech-to-text, text-to-speech and pronunciation checks for server.js, kept alive so models load once.
 
 Protocol: one JSON request per stdin line, one JSON response per stdout line, matched by "id".
 Exits when stdin closes, i.e. when the Node server goes away.
@@ -10,6 +10,8 @@ import time
 import soundfile as sf
 from faster_whisper import WhisperModel
 from kokoro_onnx import Kokoro
+
+from pronunciation import PronunciationChecker
 
 PRELOADED_WHISPER = "base.en"
 
@@ -42,6 +44,13 @@ whisper(PRELOADED_WHISPER)
 kokoro = timed_load("kokoro", lambda: Kokoro("kokoro-v1.0.onnx", "voices-v1.0.bin"))
 
 
+try:
+    pronunciation_checker = timed_load("pronunciation", lambda: PronunciationChecker(kokoro.tokenizer.phonemize))
+except Exception as error:  # optional: the conversation works without it
+    pronunciation_checker = None
+    print(f"[speech] pronunciation feedback is off: {error}", file=sys.stderr, flush=True)
+
+
 def transcribe(path, model, lang):
     segments, _ = whisper(model).transcribe(path, language=lang)
     return " ".join(s.text for s in segments).strip()
@@ -52,7 +61,13 @@ def speak(text, path, voice, lang):
     sf.write(path, samples, sample_rate)
 
 
-COMMANDS = {"transcribe": transcribe, "speak": speak}
+def pronounce(path, text):
+    if pronunciation_checker is None:
+        raise RuntimeError("pronunciation model not loaded")
+    return pronunciation_checker.check(path, text)
+
+
+COMMANDS = {"transcribe": transcribe, "speak": speak, "pronounce": pronounce}
 
 for line in sys.stdin:
     request = json.loads(line)

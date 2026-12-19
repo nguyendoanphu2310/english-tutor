@@ -68,6 +68,12 @@
             color: #fbbf24;
         }
 
+        .pronunciation {
+            margin-top: 6px;
+            font-size: 0.9em;
+            color: #dbeafe;
+        }
+
         button {
             width: 100%;
             padding: 14px;
@@ -258,6 +264,7 @@
             formData.append('replaceTurns', pendingTurnIds.join(','));
             formData.append('audio', float32ToWav(mergeSegments(pendingSegments)), 'speech.wav');
 
+            let userBubble = null;
             let aiBubble = null;
             let finished = false;
             try {
@@ -266,13 +273,16 @@
                     if (turn.controller.signal.aborted) return;
                     if (event.type === 'heard') {
                         pendingTurnIds.push(event.turnId);
-                        turn.bubbles.push(addMessage(event.userText, true));
+                        userBubble = addMessage(event.userText, true);
+                        turn.bubbles.push(userBubble);
                     } else if (event.type === 'reply') {
                         aiBubble = addMessage(event.reply, false);
                         turn.bubbles.push(aiBubble);
                         playReply(turn, event.audioUrl);
                     } else if (event.type === 'correction') {
                         if (event.correction) addLine(aiBubble, `💡 ${event.correction}`, 'correction');
+                    } else if (event.type === 'pronunciation') {
+                        showPronunciation(userBubble, event.mistakes);
                     } else if (event.type === 'done') {
                         finished = true;
                     } else if (event.type === 'error') {
@@ -286,6 +296,14 @@
                 // With a reply already shown, only the correction is missing; let it keep playing.
                 if (aiBubble) addLine(aiBubble, `💡 Không lấy được phần sửa lỗi (${message})`, 'correction');
                 else endTurn(turn, message);
+            }
+        }
+
+        function showPronunciation(bubble, mistakes) {
+            if (!mistakes) return addLine(bubble, '🗣️ Không chấm được phát âm', 'pronunciation');
+            for (const { word, expected, heard } of mistakes) {
+                const problem = heard ? `nghe như /${heard}/, cần /${expected}/` : `thiếu âm /${expected}/ ở cuối`;
+                addLine(bubble, `🗣️ ${word}: ${problem}`, 'pronunciation');
             }
         }
 
