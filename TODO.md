@@ -4,3 +4,4 @@
 - [ ] [2026121902](docs/tasks/2026121902-barge-in-merge-turn.md) Nói chen khi AI đang xử lý/đang nói: dừng, ghép, trả lời lại — MEDIUM, làm sau 2026121901
 - [ ] [2026121903](docs/tasks/2026121903-faster-first-reply.md) Nghe AI trả lời sớm hơn: giữ Whisper/Kokoro chạy sẵn, đọc trước phần sửa lỗi — MEDIUM
 - [ ] [2026121904](docs/tasks/2026121904-pronunciation-feedback.md) Chấm phát âm tiếng Anh từ âm thanh thật — MEDIUM, làm sau 2026121903
+- [ ] [2026121905](docs/tasks/2026121905-vietnamese-help-and-text-chat.md) Bí thì nói tiếng Việt hoặc gõ chat, AI chỉ cách nói — MEDIUM
