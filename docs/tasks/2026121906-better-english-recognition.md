@@ -17,6 +17,8 @@ Người dùng báo: nói đúng mà chữ hiện ra khác xa. Cần phần nghe
 - AC4. Nếu dùng cấu hình được chọn cùng lúc với 35B, thì bước nghe một câu ngắn không quá 4 giây.
 - AC5. Nếu người học nói sai ngữ pháp, thì chữ vẫn giữ lỗi đó: 5 câu mẫu có lỗi không bị "sửa hộ" nhiều hơn hiện tại.
 - AC6. Nếu là lượt đầu (AI chưa nói gì), thì phần nghe vẫn chạy bình thường.
+- AC7. Nếu AI hiểu câu nói khác với chữ Whisper ghi, thì bong bóng của người học có thêm dòng "AI hiểu là: …"; nếu giống thì không có dòng này.
+- AC8. Nếu chữ Whisper ghi có từ nghe nhầm rõ ràng, thì phần sửa lỗi không coi từ đó là lỗi ngữ pháp của người học; 5 câu mẫu có lỗi ngữ pháp thật vẫn được sửa như trước.
 
 ## 2. Đã đọc và đã thử
 
@@ -40,6 +42,8 @@ Người dùng báo: nói đúng mà chữ hiện ra khác xa. Cần phần nghe
 - UNKNOWN: micro và tiếng ồn góp bao nhiêu phần. Nghe lại bản ghi sẽ biết.
 - UNKNOWN: hai model lớn hơn sai ít đi bao nhiêu và chạy bao lâu trên CPU này: `distil-medium.en` (792 MB), `large-v3-turbo` (1622 MB).
 
+- Người dùng nhận xét (2026-12-19): chữ sai nhưng AI vẫn trả lời đúng nghĩa. LLM chỉ nhận chữ, không nhận âm thanh, nên nó đoán ý từ ngữ cảnh. UNKNOWN: nó nói lại được câu đã đoán chính xác tới đâu, và có lỡ giấu lỗi ngữ pháp thật không (AC8).
+
 ## 4. Ảnh hưởng
 
 - Thời gian tới lúc AI cất tiếng tăng theo model (với `small`: khoảng 1,3 s).
@@ -53,7 +57,8 @@ Người dùng báo: nói đúng mà chữ hiện ra khác xa. Cần phần nghe
 2. `speech_worker.py`, `server.js`: truyền câu trả lời gần nhất của AI làm `initial_prompt` cho lượt tiếng học; lượt tiếng Việt thì không.
 3. Script so sánh model trên `recordings/` với danh sách 10 câu chuẩn.
 4. Người dùng đọc 10 câu. Chạy script, chọn model theo AC3 và AC4. Trước khi có bản ghi, dùng tạm `small` kèm ngữ cảnh.
-5. Cập nhật `.ai/SYSTEM_MAP.md`.
+5. `server.js`, `public/index.html`: LLM trả thêm `understood` (câu nó hiểu, giữ nguyên lỗi ngữ pháp), đặt sau `reply` để không làm chậm tiếng AI; trang hiện dòng "AI hiểu là: …". Không đạt AC8 thì bỏ bước này và ghi lại.
+6. Cập nhật `.ai/SYSTEM_MAP.md`.
 
 **Phương án khác:**
 - Chạy Whisper lớn trên GPU (whisper.cpp Vulkan): nhanh hơn, nhưng 35B đã dùng gần hết 12 GB VRAM.
