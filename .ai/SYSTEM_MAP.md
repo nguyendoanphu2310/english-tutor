@@ -12,16 +12,17 @@ Browser (public/index.html)
  1  MicVAD (vad-web + onnxruntime-web, Silero model from /libs) detects end of speech (2 s pause)
  2  segments of the turn merged → 16-bit PCM WAV; the mic stays on (off during playback if the
     barge-in switch is off)
- 3  POST /api/talk  multipart: language, replaceTurns, audio
+ 3  POST /api/talk  multipart: language, then replaceTurns + audio, or text (typed message)
         │
 Node (server.js, Express 5, :3000 on 0.0.0.0)          response = one JSON event per line
  4  multer writes the file to uploads/ (deleted when the turn ends)
- 5  STT: speech_worker.py `transcribe` (faster-whisper; base.en for English, base otherwise)
+ 5  STT (skipped for text): speech_worker.py `transcribe` (faster-whisper; `base` detects the
+    language; Vietnamese → small, else base.en for English, base for the others)
                                                          → heard {turnId, userText}
  6  waits for the previous turn to be saved or dropped; language change clears `turns`;
     a turn listed in replaceTurns is left out
  7  LLM: POST http://localhost:9931/v1/chat/completions, stream
-        system prompt + last 5 turns + this one; expects {"reply", "correction"} in that order
+        system prompt + remembered turns + this one (Vietnamese in it → help note appended); expects {"reply", "correction"} in that order
  8  TTS as soon as "reply" is complete: speech_worker.py `speak` (Kokoro)
         → public/reply_<ms>.wav (deleted after 60 s)     → reply {reply, audioUrl}
     then, English only: speech_worker.py `pronounce` (pronunciation.py, wav2vec2 phonemes vs espeak)
@@ -40,7 +41,7 @@ External processes the server needs, none started by this repo:
 
 | Dependency | How reached | Notes |
 |---|---|---|
-| Python with `faster_whisper` | `python` on PATH | models `base.en`, `base` downloaded by the library on first use |
+| Python with `faster_whisper` | `python` on PATH | models `base.en`, `base`, `small` downloaded by the library on first use |
 | Python with `kokoro_onnx`, `soundfile` | `python` on PATH | `kokoro-v1.0.onnx`, `voices-v1.0.bin` relative to the server's cwd; git-ignored |
 | Phoneme model | `models/wav2vec2-espeak/model_uint8.onnx` + `vocab.json` (git-ignored) | from Hugging Face `onnx-community/wav2vec2-lv-60-espeak-cv-ft-ONNX`; the `int8` file does not run on onnxruntime CPU. Missing → feedback off, conversation unaffected |
 | OpenAI-compatible LLM server | `localhost:9931` | llama.cpp `llama-server` with Qwen4-35B-A3B, started by hand |

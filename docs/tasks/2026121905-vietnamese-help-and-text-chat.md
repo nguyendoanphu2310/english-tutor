@@ -1,7 +1,8 @@
 # Bí thì nói tiếng Việt hoặc gõ chat, AI chỉ cách nói bằng ngôn ngữ đang học
 
 - **Mã task:** 2026121905
-- **Status:** PLANNED
+- **Status:** IMPLEMENTED
+- **Duyệt:** Architect, 2026-12-19 ("duyệt"), gồm cả việc tải Whisper `small` (D1).
 - **Risk:** MEDIUM — `/api/talk` nhận thêm tin nhắn chữ, đổi cách chọn ngôn ngữ nghe và đổi system prompt; revert được.
 - **Class:** SOFT
 - **AI-OS:** 1.4.0
@@ -62,3 +63,27 @@ Khi đang luyện mà không nghĩ ra cách nói, người học nói tiếng Vi
 ## 8. Cần anh quyết định
 
 - D1. Cho phép tải Whisper `small` (486 MB) để nghe tiếng Việt tốt hơn? Không tải thì dùng `base` có sẵn, chép sai nhiều hơn.
+
+## 6. Implementation
+
+Changed:
+- `speech_worker.py` — `base` nhận ngôn ngữ mỗi lượt nói; tiếng Việt ≥ 0,9 thì chép bằng `small`.
+- `server.js` — lượt gõ chữ (`text`); câu có tiếng Việt thì gắn thêm hướng dẫn "chỉ cách nói"; không chấm phát âm cho lượt gõ hoặc tiếng Việt; cách cắt lịch sử mới.
+- `public/index.html` — ô chat; `setAside()` cho lượt cũ chạy nốt mà không đọc.
+- `.gitignore` — `__pycache__/`. `.ai/SYSTEM_MAP.md`.
+
+Deviations:
+- Hướng dẫn cho tiếng Việt gắn vào sau tin nhắn, không nằm trong system prompt. Bản đầu nằm trong system prompt bị bỏ qua khi học tiếng Pháp, và làm dài prompt của mọi lượt.
+- Không thêm `language` vào sự kiện `heard`: giao diện không cần.
+- **Sửa thêm một lỗi của lịch sử 5 lượt:** từ lượt thứ 6, mỗi lượt bỏ tin cũ nhất nên LLM phải đọc lại từ đầu (đo: 801–829 token, 7,5–8,7 s mỗi lượt). Giờ để lịch sử dài tới 12 lượt rồi cắt còn 5 một lần: 0,7–1,3 s mỗi lượt, riêng lượt cắt 11,5 s.
+- Nói chen vào một lượt gõ thì không ghép: lượt gõ được trả lời nốt, câu nói là lượt mới.
+
+Gate: không có. `node --check server.js` OK. Chạy thử với 35B đang mở trên máy:
+- Chọn model, 8 câu giọng máy, 91 từ: `base` sai 19, `small` sai 8 (2,4 s một câu).
+- AC1–AC3: câu nói tiếng Việt hiện đúng là tiếng Việt; `reply` tiếng Anh, ghi chú mở đầu "Bạn có thể nói: …"; không có sự kiện `pronunciation`. Đạt cả với câu gõ trộn, câu gõ không dấu, hỏi nghĩa của từ, và khi học tiếng Pháp.
+- AC4, AC5: trình duyệt với LLM giả: gõ khi chưa bật micro, khi AI đang nghĩ, đang đọc; nói chen vào lượt gõ và ngược lại. Lượt nào cũng có trả lời, đúng thứ tự.
+- AC6: 5 WAV tiếng Anh vẫn ra tiếng Anh. **Giọng thật: chưa thử.**
+- AC7: bước nghe 0,7 s → 1,1–1,3 s (khi máy rảnh hơn). Tổng thời gian tới lúc AI cất tiếng không so được với lần trước, vì lúc đo app của anh cũng đang chạy chung LLM.
+- AC8: tin rỗng → 400.
+
+RAM: worker dùng 1,6 GB sau khi đã nạp `small` (trước đó 1,2 GB).

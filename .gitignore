@@ -17,6 +17,9 @@ node_modules/
 *.safetensors
 models/
 
+# Python bytecode
+__pycache__/
+
 # Runtime data
 uploads/
 public/*.mp3

@@ -21,7 +21,12 @@ const LANGUAGES = {
     es: { name: 'Spanish', label: 'Español', whisperModel: 'base', whisperLang: 'es', voice: 'ef_dora', kokoroLang: 'es' },
 };
 const DEFAULT_LANGUAGE = 'en';
-const TURNS_SENT_TO_LLM = 5;
+// What the user falls back to, spoken or typed, when stuck.
+const HELP_LANGUAGE = { whisperModel: 'small', whisperLang: 'vi' };
+// The LLM reuses its work while the conversation only grows; dropping the oldest turn makes it read
+// everything again (about 8 s here). So let it grow, then drop many turns at once.
+const MAX_TURNS = 12;
+const TURNS_KEPT_WHEN_FULL = 5;
 const TTS_FILE_LIFETIME_MS = 60000;
 const MAX_PRONUNCIATION_MISTAKES = 3;
 
@@ -37,7 +42,7 @@ ALWAYS respond in valid JSON format with exactly two keys:
 }
 
 // Single-user prototype: one conversation, reset when the practice language changes.
-let turns = []; // answered turns: { id, user, assistant }
+let turns = []; // answered turns the LLM still sees: { id, user, assistant }
 let currentLanguage = DEFAULT_LANGUAGE;
 let nextTurnId = 1;
 // Settles when the latest turn has been saved or dropped, so the next one sees a complete history.
@@ -76,9 +81,30 @@ function callSpeechWorker(command, args) {
     });
 }
 
+// Letters that only Vietnamese uses, so accented French or Spanish does not match.
+const VIETNAMESE_LETTERS = /[ăđơư\u1EA0-\u1EF9]/i;
+
+// Added after the user's message, not to the system prompt: the LLM reuses its work on an
+// unchanged beginning, and ordinary turns are not affected.
+function withHelpRequest(userText, lang) {
+    const { name } = LANGUAGES[lang];
+    return `${userText}
+
+[Note to the tutor: I used Vietnamese in this message because I do not know how to say it in ${name}. This time:
+- "reply": two short ${name} sentences: how to say what I meant (or the meaning of the word I asked about), then an invitation to say it myself. No Vietnamese words here, because a voice that only speaks ${name} reads it aloud.
+- "correction": in Vietnamese, start with 'Bạn có thể nói: ' and that ${name} sentence, then briefly explain its key words. If I asked what a word means, explain that word in Vietnamese instead. Do not correct my Vietnamese.]`;
+}
+
+// Resolves to { text, lang }; lang is the help language if the user switched to it.
 function transcribeAudio(filePath, lang) {
     const { whisperModel, whisperLang } = LANGUAGES[lang];
-    return callSpeechWorker('transcribe', { path: filePath, model: whisperModel, lang: whisperLang });
+    return callSpeechWorker('transcribe', {
+        path: filePath,
+        model: whisperModel,
+        lang: whisperLang,
+        help_model: HELP_LANGUAGE.whisperModel,
+        help_lang: HELP_LANGUAGE.whisperLang
+    });
 }
 
 function textToSpeech(text, outPath, lang) {
@@ -151,8 +177,8 @@ app.get('/api/languages', (req, res) => {
     res.json(Object.entries(LANGUAGES).map(([code, { label }]) => ({ code, label })));
 });
 
-// Responds with one JSON event per line: heard, reply, pronunciation (English), correction, done;
-// or error.
+// A turn is either spoken (audio) or typed (text). Responds with one JSON event per line: heard,
+// reply, pronunciation (spoken English), correction, done; or error.
 app.post('/api/talk', upload.single('audio'), async (req, res) => {
     // The page cancels a turn when the user keeps talking; stop work for it and record nothing.
     const cancel = new AbortController();
@@ -173,9 +199,17 @@ app.post('/api/talk', upload.single('audio'), async (req, res) => {
             return send({ type: 'error', error: 'Ngôn ngữ này chưa được hỗ trợ.' });
         }
 
-        const audioPath = path.resolve(req.file.path);
-        const userText = await transcribeAudio(audioPath, lang);
+        const typedText = (req.body.text || '').trim();
+        if (!typedText && !req.file) {
+            res.status(400);
+            return send({ type: 'error', error: 'Tin nhắn trống.' });
+        }
+
+        const audioPath = typedText ? null : path.resolve(req.file.path);
+        const heard = typedText ? { text: typedText } : await transcribeAudio(audioPath, lang);
         signal.throwIfAborted();
+        const userText = heard.text;
+        const needsHelp = heard.lang === HELP_LANGUAGE.whisperLang || VIETNAMESE_LETTERS.test(typedText);
         if (!userText) {
             return send({ type: 'error', error: 'Không nghe rõ, anh nói lại nhé.' });
         }
@@ -196,13 +230,14 @@ app.post('/api/talk', upload.single('audio'), async (req, res) => {
         const replaced = (req.body.replaceTurns || '').split(',');
         const history = replaced.includes(turns.at(-1)?.id) ? turns.slice(0, -1) : turns;
 
+        const message = needsHelp ? withHelpRequest(userText, lang) : userText;
         const messages = [
             { role: 'system', content: buildSystemPrompt(lang) },
-            ...history.slice(-TURNS_SENT_TO_LLM).flatMap((turn) => [
+            ...history.flatMap((turn) => [
                 { role: 'user', content: turn.user },
                 { role: 'assistant', content: turn.assistant }
             ]),
-            { role: 'user', content: userText }
+            { role: 'user', content: message }
         ];
 
         // Speak the reply as soon as it is complete, while the correction is still being written.
@@ -215,7 +250,8 @@ app.post('/api/talk', upload.single('audio'), async (req, res) => {
             replySent = createReplyAudio(reply, lang).then((audioUrl) => send({ type: 'reply', reply, audioUrl }));
             // After the reply audio, so that checking never delays it.
             pronunciationSent = replySent.then(async () => {
-                if (LANGUAGES[lang].checkPronunciation && !signal.aborted) send(await checkPronunciation(audioPath, userText));
+                const spokeIt = heard.lang === LANGUAGES[lang].whisperLang;
+                if (spokeIt && LANGUAGES[lang].checkPronunciation && !signal.aborted) send(await checkPronunciation(audioPath, userText));
             });
             pronunciationSent.catch(() => {}); // a failed reply is reported where it is awaited below
         });
@@ -223,7 +259,8 @@ app.post('/api/talk', upload.single('audio'), async (req, res) => {
         if (!replySent) throw new Error(`LLM answer has no reply: ${answer}`);
         const { correction = '' } = JSON.parse(answer);
 
-        turns = [...history, { id: turnId, user: userText, assistant: answer }];
+        const remembered = history.length < MAX_TURNS ? history : history.slice(-TURNS_KEPT_WHEN_FULL);
+        turns = [...remembered, { id: turnId, user: message, assistant: answer }];
         finishTurn();
 
         await replySent;
