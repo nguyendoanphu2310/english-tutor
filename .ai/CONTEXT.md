@@ -78,6 +78,7 @@ Not answerable from the code; each needs the Architect.
 | `PROJECT_MAP.md` | absent: four top-level files, nothing to map. Create when a second module appears |
 | `ARCHITECTURE.md` | absent: stack facts fit in `SYSTEM_MAP.md` until a data store or deploy shape exists |
 | `CONSTRAINTS.md` | absent: no convention confirmed by the Architect (§ 3) |
-| `REQUIREMENTS.md`, `LESSONS.md` | absent: owner-written / written by `capture-lesson` on first lesson |
+| `LESSONS.md` | present; written by `capture-lesson` |
+| `REQUIREMENTS.md` | absent: owner-written |
 
 Names follow the AI-OS deployment register (`ai-layout`).

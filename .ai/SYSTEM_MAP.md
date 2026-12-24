@@ -5,35 +5,43 @@
 > **Written when:** a PR that changes a step, a process boundary, a port or a model merges.
 > **Routed from:** `.ai/CONTEXT.md` § 2.
 
-Verified by reading the code at `main` `8d540c6`, 2026-12-18. Every step is KNOWN unless marked.
+Verified by running it on branch `claude/multi-language-barge-in`, 2026-12-19.
 
 ```text
 Browser (public/index.html)
- 1  MicVAD (vad-web + onnxruntime-web, Silero model from /libs) detects end of speech
- 2  samples → 16-bit PCM WAV Blob, built in-page; VAD paused
- 3  POST /api/talk  multipart field "audio"
+ 1  MicVAD (vad-web + onnxruntime-web, Silero model from /libs) detects end of speech (2 s pause)
+ 2  segments of the turn merged → 16-bit PCM WAV; the mic stays on (off during playback if the
+    barge-in switch is off)
+ 3  POST /api/talk  multipart: language, then replaceTurns + audio, or text (typed message)
         │
-Node (server.js, Express 5, :3000 on 0.0.0.0)
- 4  multer writes the file to uploads/
- 5  STT: execFile("python", -c <faster_whisper WhisperModel("base.en", cpu, int8)>)  → text
-    file deleted; empty text → JSON error in Vietnamese
- 6  push {user, text} onto the shared chatHistory
- 7  LLM: POST http://localhost:9931/v1/chat/completions
-        messages = chatHistory.slice(-10), temperature 0.7,
-        response_format json_object, chat_template_kwargs.enable_thinking=false
-    expects content = {"reply", "correction"}; unparseable → reply = raw text
- 8  TTS: execFile("python", -c <kokoro_onnx Kokoro("kokoro-v1.0.onnx","voices-v1.0.bin"),
-        voice af_heart, lang en-us>) → public/reply_<ms>.wav   (deleted after 60 s)
- 9  respond {userText, reply, correction, audioUrl}
+Node (server.js, Express 5, :3000 on 0.0.0.0)          response = one JSON event per line
+ 4  multer writes the file to uploads/ (deleted when the turn ends)
+ 5  STT (skipped for text): speech_worker.py `transcribe` (faster-whisper; `base` detects the
+    language; Vietnamese → small, else base.en for English, base for the others)
+                                                         → heard {turnId, userText}
+ 6  waits for the previous turn to be saved or dropped; language change clears `turns`;
+    a turn listed in replaceTurns is left out
+ 7  LLM: POST http://localhost:9931/v1/chat/completions, stream
+        system prompt + remembered turns + this one (Vietnamese in it → help note appended); expects {"reply", "correction"} in that order
+ 8  TTS as soon as "reply" is complete: speech_worker.py `speak` (Kokoro)
+        → public/reply_<ms>.wav (deleted after 60 s)     → reply {reply, audioUrl}
+    then, English only: speech_worker.py `pronounce` (pronunciation.py, wav2vec2 phonemes vs espeak)
+                                                         → pronunciation {mistakes}
+ 9  whole answer received: turn saved                    → correction, done
         │
 Browser
-10  shows text and correction, plays audioUrl, resumes VAD
+10  plays the reply, adds the correction to the same bubble and mispronounced words to the user's
+    user speaks before playback ends → request aborted, bubbles removed, back to 2 merged
 ```
+
+`speech_worker.py` is one long-lived child of the server (JSON lines over stdin/stdout, one request
+at a time). It is restarted by the next request if it dies, and exits when the server does.
 
 External processes the server needs, none started by this repo:
 
 | Dependency | How reached | Notes |
 |---|---|---|
-| Python with `faster_whisper` | `python` on PATH | model `base.en` downloaded by the library on first use (INFERRED) |
+| Python with `faster_whisper` | `python` on PATH | models `base.en`, `base`, `small` downloaded by the library on first use |
 | Python with `kokoro_onnx`, `soundfile` | `python` on PATH | `kokoro-v1.0.onnx`, `voices-v1.0.bin` relative to the server's cwd; git-ignored |
-| OpenAI-compatible LLM server | `localhost:9931` | which server/model: unknown (`CONTEXT.md` § 3) |
+| Phoneme model | `models/wav2vec2-espeak/model_uint8.onnx` + `vocab.json` (git-ignored) | from Hugging Face `onnx-community/wav2vec2-lv-60-espeak-cv-ft-ONNX`; the `int8` file does not run on onnxruntime CPU. Missing → feedback off, conversation unaffected |
+| OpenAI-compatible LLM server | `localhost:9931` | llama.cpp `llama-server` with Qwen4-35B-A3B, started by hand |
