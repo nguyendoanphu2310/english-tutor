@@ -99,3 +99,4 @@ Gate: dự án không có build hay test (`pnpm test` là placeholder), nên kh�
 ## 8. Cần Architect quyết định
 
 - D1. Đo lại bằng giọng người thật (người học đọc khoảng 20 từ, mỗi từ đúng và sai) trước khi quyết định đi tiếp, hay đổi cách làm.
+- D1 đã duyệt (Architect, 2026-12-25: "Làm trang ghi âm"). Công cụ đo: `record_voice.py`, `record_voice.html`; bản ghi nằm trong `recordings/drill/`, đã git-ignore. Đã thử bằng micro giả, chưa thử bằng micro thật. Chờ người học ghi 40 lượt.
