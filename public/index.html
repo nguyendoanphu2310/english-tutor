@@ -74,6 +74,21 @@
             color: #dbeafe;
         }
 
+        .msg .replay {
+            display: block;
+            width: auto;
+            margin: 8px 0 0;
+            padding: 4px 10px;
+            font-size: 13px;
+            background: #334155;
+            color: #f8fafc;
+        }
+
+        .msg .replay:disabled {
+            opacity: 0.4;
+            cursor: default;
+        }
+
         .composer {
             position: sticky;
             bottom: 0;
@@ -179,6 +194,7 @@
             if (saved && languages.some(l => l.code === saved)) languageEl.value = saved;
         }
         languageEl.onchange = () => {
+            stopReplay();
             interrupt();
             pendingSegments = [];
             pendingTurnIds = [];
@@ -242,6 +258,96 @@
             statusEl.className = myvad ? 'status listening' : 'status';
         }
 
+        let userSpeaking = false;   // from the first speech frame until the VAD ends or drops the segment
+        let micStarting = false;
+        let micQueue = Promise.resolve();
+
+        // MicVAD.start() and pause() corrupt each other when they overlap, so they run one at a time.
+        function setMic(on) {
+            micQueue = micQueue.then(async () => {
+                if (on) return myvad.start();
+                await myvad.pause();
+                userSpeaking = false; // pausing drops the speech in progress, so no end event follows
+                refreshReplayButtons();
+            }).catch(e => console.error(e));
+        }
+
+        const REPLAY_LABEL = '▶ Nghe lại';
+        const STOP_LABEL = '■ Dừng';
+        const replayPlayer = new Audio(); // not `player`, whose onended ends the live turn
+        let replaying = null;       // { button, url } of the recording being played
+        let replayPausedMic = false;
+
+        // Playing a recording turns the mic off, which would lose a turn that is still open.
+        function replayLocked() {
+            return Boolean(current) || pendingSegments.length > 0 || userSpeaking || micStarting;
+        }
+
+        function refreshReplayButtons() {
+            const locked = replayLocked();
+            chatEl.querySelectorAll('.replay').forEach(button => { button.disabled = locked; });
+        }
+
+        // The recording lives as long as its bubble: in page memory only.
+        function addReplayButton(bubble, recording) {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'replay';
+            button.textContent = REPLAY_LABEL;
+            button.disabled = replayLocked();
+            button.onclick = () => toggleReplay(button, recording);
+            bubble.firstChild.after(button);
+            window.scrollTo(0, document.body.scrollHeight);
+        }
+
+        // Fetched at once because the server deletes the file soon. Without it there is no button.
+        async function keepReplyAudio(bubble, audioUrl) {
+            try {
+                const res = await fetch(audioUrl);
+                if (res.ok) addReplayButton(bubble, await res.blob());
+            } catch (e) {
+                console.error(e);
+            }
+        }
+
+        function toggleReplay(button, recording) {
+            if (replaying?.button === button) return stopReplay();
+            if (replayLocked()) return;
+            if (replaying) {
+                // Straight from one recording to another: the mic stays off.
+                replaying.button.textContent = REPLAY_LABEL;
+                URL.revokeObjectURL(replaying.url);
+            } else if (myvad) {
+                replayPausedMic = true;
+                setMic(false);
+                statusEl.textContent = 'Đang nghe lại, micro tạm tắt';
+                statusEl.className = 'status';
+            }
+            const attempt = { button, url: URL.createObjectURL(recording) };
+            replaying = attempt;
+            button.textContent = STOP_LABEL;
+            replayPlayer.src = attempt.url;
+            // Also rejects when another recording takes over; that one is left alone.
+            replayPlayer.play().catch(() => { if (replaying === attempt) stopReplay(); });
+        }
+
+        function stopReplay() {
+            if (!replaying) return;
+            replaying.button.textContent = REPLAY_LABEL;
+            replayPlayer.pause();
+            // Let go of the file before revoking its URL, or a load still in progress fails.
+            replayPlayer.removeAttribute('src');
+            replayPlayer.load();
+            URL.revokeObjectURL(replaying.url);
+            replaying = null;
+            if (!replayPausedMic) return;
+            replayPausedMic = false;
+            setMic(true);
+            listening();
+        }
+        replayPlayer.onended = stopReplay;
+        replayPlayer.onerror = stopReplay;
+
         // Stop whatever the AI is doing for the current turn; the user is still talking.
         function interrupt() {
             if (!current) return;
@@ -250,7 +356,8 @@
             controller.abort();
             bubbles.forEach(el => el.remove());
             player.pause();
-            if (micPaused) myvad.start();
+            if (micPaused) setMic(true);
+            refreshReplayButtons();
         }
 
         // Stop speaking but let the turn finish and stay in the chat: what comes next is a new one.
@@ -261,7 +368,8 @@
             pendingSegments = [];
             pendingTurnIds = [];
             player.pause();
-            if (micPaused) myvad.start();
+            if (micPaused) setMic(true);
+            refreshReplayButtons();
         }
 
         // Speech can be merged into a spoken turn, not into a typed one.
@@ -301,8 +409,9 @@
         function sendSpeech() {
             const formData = new FormData();
             formData.append('replaceTurns', pendingTurnIds.join(','));
-            formData.append('audio', float32ToWav(mergeSegments(pendingSegments)), 'speech.wav');
-            return sendTurn(formData, false);
+            const recording = float32ToWav(mergeSegments(pendingSegments));
+            formData.append('audio', recording, 'speech.wav');
+            return sendTurn(formData, false, recording);
         }
 
         document.getElementById('composer').onsubmit = (event) => {
@@ -317,9 +426,11 @@
             sendTurn(formData, true);
         };
 
-        async function sendTurn(formData, typed) {
+        async function sendTurn(formData, typed, recording) {
+            stopReplay();
             const turn = { typed, controller: new AbortController(), bubbles: [], micPaused: false };
             current = turn;
+            refreshReplayButtons();
             formData.append('language', languageEl.value);
             statusEl.textContent = pendingSegments.length > 1 ? 'AI đang suy nghĩ lại cả câu...' : 'AI đang suy nghĩ...';
             statusEl.className = 'status thinking';
@@ -334,11 +445,13 @@
                     if (event.type === 'heard') {
                         if (current === turn) pendingTurnIds.push(event.turnId);
                         userBubble = addMessage(event.userText, true);
+                        if (recording) addReplayButton(userBubble, recording);
                         turn.bubbles.push(userBubble);
                     } else if (event.type === 'reply') {
                         aiBubble = addMessage(event.reply, false);
                         userBubble.after(aiBubble); // a newer turn may already be below
                         turn.bubbles.push(aiBubble);
+                        keepReplyAudio(aiBubble, event.audioUrl);
                         if (current === turn) playReply(turn, event.audioUrl);
                     } else if (event.type === 'correction') {
                         if (event.correction) addLine(aiBubble, `💡 ${event.correction}`, 'correction');
@@ -372,7 +485,7 @@
             statusEl.textContent = 'AI đang trả lời...';
             if (myvad && !bargeInEl.checked) {
                 turn.micPaused = true;
-                myvad.pause();
+                setMic(false);
             }
             player.onended = () => endTurn(turn);
             player.onerror = () => endTurn(turn, 'Không phát được âm thanh. Tới lượt anh!');
@@ -388,18 +501,25 @@
             pendingSegments = [];
             pendingTurnIds = [];
             listening(message);
-            if (turn.micPaused) myvad.start();
+            if (turn.micPaused) setMic(true);
+            refreshReplayButtons();
         }
 
         document.getElementById('startBtn').onclick = async () => {
             document.getElementById('startBtn').style.display = 'none';
             listening(`Đang nghe... Hãy nói ${languageLabel()}!`);
+            // The mic opens inside MicVAD.new(), so no recording may be playing until it is ready.
+            stopReplay();
+            micStarting = true;
+            refreshReplayButtons();
 
             myvad = await vad.MicVAD.new({
                 baseAssetPath: '/libs/',
                 onnxWASMBasePath: '/libs/',
                 redemptionMs: REDEMPTION_MS,
                 onSpeechStart: () => {
+                    userSpeaking = true;
+                    refreshReplayButtons();
                     if (!current) statusEl.textContent = 'Đang thu âm giọng anh...';
                 },
                 // Fires only after minSpeechMs of speech, so a cough does not stop the AI.
@@ -409,13 +529,22 @@
                         listening('Đang nghe tiếp...');
                     }
                 },
+                // Too short to count as speech.
+                onVADMisfire: () => {
+                    userSpeaking = false;
+                    refreshReplayButtons();
+                },
                 onSpeechEnd: (audio) => {
+                    userSpeaking = false;
                     userSpeaks();
                     pendingSegments.push(audio);
                     sendSpeech();
                 }
+            }).finally(() => {
+                micStarting = false;
+                refreshReplayButtons();
             });
-            myvad.start();
+            setMic(true);
         };
     </script>
 </body>
