@@ -734,7 +734,7 @@
             }
             session.checking = false;
             if (session.streak >= RIGHT_READINGS_TO_PASS) {
-                return closeDrill(`Đạt! Anh đọc đúng "${session.text}" ${RIGHT_READINGS_TO_PASS} lần liền. Nói chuyện tiếp nhé.`);
+                return closeDrill(`Đạt! Anh đọc đúng "${session.text}" ${RIGHT_READINGS_TO_PASS} lần liền. ${judged.tip ? `${judged.tip} ` : ''}Nói chuyện tiếp nhé.`);
             }
             showDrillGuide(session.words);
             showDrillResult(judged.lines);
@@ -750,7 +750,9 @@
                 .map((sound) => ({ word, wordIndex, ...sound })));
             if (matched && mistakes.length === 0) {
                 session.streak++;
-                return { lines: ['✓ Đúng rồi. Đọc thêm một lần nữa cho chắc.'] };
+                const puffed = words.find(({ sounds }) => sounds.some((sound) => sound.puffed));
+                const tip = puffed && `Chữ "th" trong "${puffed.word}" đã có tiếng xì. Cố bớt bật hơi ở cuối tiếng xì.`;
+                return { tip, lines: ['✓ Đúng rồi. Đọc thêm một lần nữa cho chắc.', ...(tip ? [tip] : [])] };
             }
             session.streak = 0;
             session.wrong++;

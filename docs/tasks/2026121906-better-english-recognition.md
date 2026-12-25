@@ -1,7 +1,7 @@
 # Ghi đúng hơn câu tiếng Anh nói bằng giọng Việt
 
 - **Mã task:** 2026121906
-- **Status:** IMPLEMENTED
+- **Status:** REVIEWED (tự review, 2026122502 § 13)
 - **Duyệt:** Architect, 2026-12-25 ("Duyệt, tải đi"): làm task, tải hai model ở D1. Trước khi làm có báo thêm: gợi ý vài từ hay dùng, đo cả tác hại của gợi ý, đo trên đoạn video và 40 bản ghi có sẵn thay cho 10 câu đọc mới.
 - **Risk:** MEDIUM — đổi model nghe và lưu bản ghi giọng nói trên máy khi được bật; revert được.
 - **Class:** SOFT

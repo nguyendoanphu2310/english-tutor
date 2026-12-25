@@ -50,14 +50,15 @@ POST /api/drill/sample {text, language}  → speech_worker.py `describe`, `speak
                                          → {text, words: [{word, syllables}], audioUrl, slowAudioUrl}
 POST /api/drill/check  multipart: audio, text, language → speech_worker.py `drill` (pronunciation.py:
      right sound vs the ones it is confused with, scored after the fixed clip drill_lead_in.wav)
-                                         → {matched, words: [{word, sounds: [{expected, heard, syllable}]}]}
+                                         → {matched, words: [{word, sounds: [{expected, heard, puffed, syllable}]}]}
 ```
 
 `public/sounds.js` turns those sounds into what the learner sees: a Vietnamese-style spelling, what to do
 with the mouth, and a mouth position drawn by `public/libs/vocal-tract-viz.js` (MIT, 0.4.1, copied).
 
 The checker is wrong on about 1 right word in 10 (`python measure_drill.py people`), so a drill can
-always be skipped.
+always be skipped. A "th" the model takes for t passes when at least 100 ms of hiss comes before the
+vowel (`puffed`); the page then only asks for a softer release.
 
 `speech_worker.py` is one long-lived child of the server (JSON lines over stdin/stdout, one request
 at a time). It is restarted by the next request if it dies, and exits when the server does.

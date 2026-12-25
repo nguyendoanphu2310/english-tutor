@@ -2,6 +2,7 @@
 
 | Date | Entry | Tags | Status |
 |---|---|---|---|
+| 2026-12-26 | [Teaching "th" with a checker that hears "t"](2026-12-26-teaching-th-with-a-checker-that-hears-t.md) | voice, pronunciation, wav2vec2, ux | draft |
 | 2026-12-25 | ["Speak with the Miss with you": getting a speech recogniser to hear "Vietnamese"](2026-12-25-the-miss-was-vietnamese.md) | voice, speech-recognition, whisper, llm | draft |
 | 2026-12-25 | [Replaying your own voice in a voice tutor without storing it](2026-12-25-replay-voice-in-the-page.md) | voice, browser, vad, privacy | draft |
 | 2026-12-19 | [A local voice tutor that answers in 7 seconds instead of 16](2026-12-19-faster-local-voice-tutor.md) | voice, llm, latency, speech-recognition | draft |

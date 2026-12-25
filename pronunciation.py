@@ -59,6 +59,11 @@ CUT_FRAMES = 3  # kept around a word cut out of a phrase
 CUT_SILENCE_SAMPLES = 8000
 MIN_SAMPLES = 3200
 SILENCE_LEVEL = 0.002
+# A "th" released with a puff of air is heard as t, from native speakers too. The hiss before it tells
+# them apart: about 20 ms when the learner says "tink", 110 ms and more when trying "think".
+MIN_HISS_MS = 100
+HISS_STEP = 160  # samples, 10 ms
+HISSING = "s z ʃ ʒ tʃ dʒ f v θ ð".split()
 LIKELY_MARGIN = 0.0
 DROPPED_MARGIN = 2.0  # a last sound left out
 OTHER_MARGIN = 6.5
@@ -203,8 +208,8 @@ def wrong_sounds(word_sounds, following):
     return found
 
 
-def word_spans(target, blank, words):
-    """First and last frame of every word, by the best alignment of the target with the recording."""
+def sound_spans(target, blank):
+    """First and last frame of every sound, by the best alignment of the target with the recording."""
     size = len(target)
     states = np.full((len(blank), 2 * size + 1), -np.inf)  # blank, sound 0, blank, sound 1, ...
     emit = np.empty_like(states)
@@ -224,8 +229,8 @@ def word_spans(target, blank, words):
     spans = {}
     for t in range(len(blank) - 1, -1, -1):
         if state % 2:
-            word = words[state // 2]
-            spans[word] = (t, spans.get(word, (t, t))[1])
+            sound = state // 2
+            spans[sound] = (t, spans.get(sound, (t, t))[1])
         state -= came_from[t][state]
     return spans
 
@@ -253,6 +258,37 @@ def ctc_scores(candidates, blank):
 def loudness(samples):
     voiced = samples[np.abs(samples) > SILENCE_LEVEL]
     return float(np.sqrt((voiced ** 2).mean())) if len(voiced) else SILENCE_LEVEL
+
+
+def band_levels(samples, low, high):
+    """Loudness in dB between two frequencies, every 10 ms."""
+    size = 512
+    starts = range(0, len(samples) - size, HISS_STEP)
+    spectrum = np.abs(np.fft.rfft(np.stack([samples[i:i + size] for i in starts]) * np.hanning(size), axis=1)) ** 2
+    frequencies = np.fft.rfftfreq(size, 1 / SAMPLE_RATE)
+    return 10 * np.log10(spectrum[:, (frequencies >= low) & (frequencies < high)].sum(axis=1) + 1e-9)
+
+
+def hiss_ms(samples, vowel_near):
+    """How long air hisses right before the vowel that starts near a sample index."""
+    before = min(vowel_near, SAMPLE_RATE * 6 // 10)
+    part = samples[vowel_near - before:vowel_near + SAMPLE_RATE * 2 // 10]
+    if len(part) < SAMPLE_RATE // 5:
+        return 0
+    hiss, voice = band_levels(part, 3000, 8000), band_levels(part, 100, 1000)
+    # Only from the vowel on: the word before may be louder.
+    searched_from = min(before // HISS_STEP, len(voice) - 1)
+    vowel = searched_from + int(voice[searched_from:].argmax())
+    loud = voice > voice[vowel] - 12
+    while vowel > 0 and loud[vowel - 1]:
+        vowel -= 1
+    if vowel == 0:
+        return 0
+    background = max(np.percentile(hiss[:vowel], 10), hiss.max() - 85)
+    start = vowel
+    while start > 0 and hiss[start - 1] > background + 8 and not loud[start - 1]:
+        start -= 1
+    return (vowel - start) * HISS_STEP * 1000 // SAMPLE_RATE
 
 
 class PronunciationChecker:
@@ -335,9 +371,10 @@ class PronunciationChecker:
         return np.array(wrong) - right
 
     def drill(self, path, text):
-        """Checks a recording of a known text: {matched, words: [{word, sounds: [{expected, heard, syllable}]}]}.
+        """Checks a recording of a known text: {matched, words: [{word, sounds: [{expected, heard, puffed, syllable}]}]}.
 
-        heard is null when right, "" when missing; syllable is the index in describe(). matched is false when something else was said;
+        heard is null when right, "" when missing; puffed: right, but released with a puff of
+        air; syllable is the index in describe(). matched is false when something else was said;
         the sounds then mean nothing.
         """
         words = re.findall(r"[\w'’]+", text)
@@ -354,9 +391,7 @@ class PronunciationChecker:
         misfit = (log_probs.max(axis=1).sum() - max(scores)) / len(sounds)
         if not misfit <= MAX_MISFIT:  # also when the text cannot fit into the recording at all
             return {"matched": False, "words": []}
-        spans = word_spans(
-            self.target(log_probs, sounds), log_probs[:, BLANK_ID], [w for w, part in enumerate(version) for _ in part]
-        )
+        spans = sound_spans(self.target(log_probs, sounds), log_probs[:, BLANK_ID])
 
         result, start = [], 0
         for w, (word, part) in enumerate(zip(words, version)):
@@ -366,21 +401,32 @@ class PronunciationChecker:
             if len(words) > 1:
                 # Inside a phrase the model writes what it expects from the context ("five years ago"
                 # for "pive years ago"); alone, a short word lacks context. So use both.
-                first, last = spans[w]
+                first, last = spans[start][0], spans[start + len(part) - 1][1]
                 cut = samples[max(0, (first - CUT_FRAMES) * FRAME_SAMPLES):(last + CUT_FRAMES) * FRAME_SAMPLES]
                 alone = self.log_probs(np.pad(cut, CUT_SILENCE_SAMPLES))
                 margins = (margins + self.margins(alone, part, [(i, other) for i, other, _ in alternatives])) / 2
             worst = {}  # position -> (excess over the needed margin, heard sound)
+            like_t = set()  # positions of a "th" that fits t too well
             for (i, other, needed), margin in zip(alternatives, margins):
+                if (part[i], other) == ("θ", "t") and margin > needed:
+                    like_t.add(i)
                 if margin - needed > worst.get(i, (0.0,))[0]:
                     worst[i] = (margin - needed, other)
+            # Not a t: the air was hissing, only the end was too strong. Right after another hissing
+            # sound ("this thing") the two cannot be told apart, so the model decides.
+            puffed = {
+                i for i in like_t if worst[i][1] in ("t", "s") and i + 1 < len(part)
+                and (start + i == 0 or sounds[start + i - 1] not in HISSING)
+                and hiss_ms(samples, spans[start + i + 1][0] * FRAME_SAMPLES) >= MIN_HISS_MS
+            }
             syllable_of = [
                 index for index, syllable in enumerate(syllables(self.phonemize(word, "en-us"))) for _ in syllable["sounds"]
             ]
             result.append({"word": word, "sounds": [
                 {
                     "expected": sound,
-                    "heard": worst[i][1] if i in worst else None,
+                    "heard": worst[i][1] if i in worst and i not in puffed else None,
+                    "puffed": i in puffed,
                     # a part may join two sounds of the word into one
                     "syllable": syllable_of[len(to_sounds("".join(part[:i])))],
                 }

@@ -1,8 +1,8 @@
 # Luyện phát âm một từ hoặc cụm từ đến khi đúng
 
 - **Mã task:** 2026122502
-- **Status:** IMPLEMENTED
-- **Duyệt:** Architect, 2026-12-25 ("Duyệt, làm bước 1"): kế hoạch được duyệt; lượt này chỉ làm bước 1. Architect, 2026-12-25 ("Duyệt, làm bước 2–4"): duyệt bước 2–4, cùng AC11 và AC13 mới, bỏ AC12.
+- **Status:** VERIFIED (PARTIAL: người học đã dùng thử bằng micro thật và thấy ổn, chưa kiểm từng AC bằng micro thật)
+- **Duyệt:** Architect, 2026-12-25 ("Duyệt, làm bước 1"): kế hoạch được duyệt; lượt này chỉ làm bước 1. Architect, 2026-12-25 ("Duyệt, làm bước 2–4"): duyệt bước 2–4, cùng AC11 và AC13 mới, bỏ AC12. Architect, 2026-12-25 ("Làm đi"): duyệt § 12, rà code, push và mở PR.
 - **Risk:** MEDIUM — thêm API mới, thêm một chế độ dùng chung micro với hội thoại; revert được.
 - **Class:** SOFT
 - **AI-OS:** 1.4.0
@@ -223,3 +223,36 @@ Giới hạn:
 - Bộ tham chiếu không có /l/, /tʃ/, /dʒ/, và /r/ là kiểu cong lưỡi: khẩu hình các âm này đặt theo mô tả ngữ âm, chưa có hình đối chiếu.
 - Nguyên âm khác nhau ít trên hình cắt ngang. Chưa có người biết ngữ âm xem lại mẹo và hình.
 - Chưa chạy lại nói chen và nghe lại sau thay đổi này; chưa thử micro thật.
+
+## 12. Bổ sung: "th" có tiếng xì nhưng bật hơi mạnh ở cuối
+
+Người học đọc "think" có tiếng xì 110–140 ms, máy vẫn báo thành "t" vì cú bật ngay trước nguyên âm. Người bản xứ đọc bật như vậy cũng bị báo.
+
+- AC19. Nếu "th" (/θ/) bị nghe thành "t" nhưng có tiếng xì từ 100 ms trở lên ngay trước nguyên âm, thì tính là đạt và nhắc bớt bật hơi. Xì ngắn hơn thì vẫn báo sai. AC11 vẫn đạt.
+
+Làm: `pronunciation.py` thêm `hiss_ms()`, `drill()` trả thêm `puffed`; `public/index.html` hiện lời nhắc. Áp cả khi "s" nhỉnh hơn "t", miễn là "t" cũng vượt ngưỡng: bản thu lại lần đọc của người học nằm sát ngưỡng và đổi kết luận giữa hai lần chạy. Không áp khi âm đứng trước cũng là âm xì ("this thing"), vì không tách được hai tiếng xì.
+
+| | Trước | Sau |
+|---|---|---|
+| Người bản xứ bị báo nhầm | 5/50 | 4/50 |
+| Người học cố đọc sai, bắt đúng âm | 17/20 | 17/20 |
+| `think` cố đọc đúng / cố đọc sai (tiếng xì) | sai / sai | đạt (140 ms) / sai (10 ms) |
+| `think about it` cố đọc đúng / cố đọc sai | sai / sai | đạt (120 ms) / sai (20 ms) |
+| `three` cố đọc đúng | sai | sai (30 ms) |
+
+Giọng máy: cố tình đọc "th" thành "t", 5/42 từ đơn và 1/30 cụm từ được cho qua vì tiếng bật của giọng máy dài trên 100 ms. "th" thành "s": 33/44 bị báo, trước và sau như nhau.
+
+Giới hạn: ngưỡng 100 ms chọn trên chính các bản ghi này, của một người học; chưa có bộ độc lập để kiểm. Dòng 🗣️ trong hội thoại (`check()`) chưa có quy tắc này, nên vẫn có thể báo "t" cho lần đọc mà khung luyện cho qua.
+
+## 13. Rà code
+
+PASS WITH FINDINGS (tự review toàn bộ thay đổi so với `main`, gồm cả 2026121906). Không còn BLOCKER hay MAJOR.
+- [MAJOR, đã sửa] `hiss_ms`: bản đầu tìm nguyên âm to nhất trong cả đoạn, nên trong cụm từ có thể đo tiếng xì của từ đứng trước. Nay chỉ tìm từ nguyên âm sau "th".
+- [MINOR] Không có test tự động; hồi quy chỉ phát hiện bằng script đo và chạy tay. Dự án chưa có khung test.
+- [NOTE] Repo công khai: đã soát, không có bản ghi giọng, email hay đường dẫn máy trong thay đổi. WAV duy nhất được đưa vào là câu giọng máy `drill_lead_in.wav`.
+
+## 14. Kiểm chứng
+
+PASS [AC11, AC19] `python measure_drill.py people` và bảng ở § 12.
+PASS [AC5, AC6, AC19] app thật, máy chấm thật, trình duyệt; đưa thẳng bản ghi vào `checkReading`, không qua micro và VAD (không đổi ở § 12): "tink" báo "t"; bản thu lại lần đọc của người học được tính đạt kèm lời nhắc; "tink" lần nữa làm đếm lại từ đầu; hai lần đạt liền thì đóng khung.
+Các AC còn lại: bằng chứng ở § 9 và § 11, code liên quan không đổi từ đó. Nói chen và nghe lại đã kiểm lại ở 2026121906, sau § 11.
