@@ -113,3 +113,6 @@ Gate: dự án không có build hay test (`pnpm test` là placeholder), nên kh�
 - `fish`, `ship`: đo phổ không dùng model cho thấy năng lượng 2–4 kHz so với trên 4,5 kHz là 0,02 và 0,07, giống /s/ của chính người học (0,05–0,07). `I like fish` là 0,18 và không bị báo. Nên hai lượt này nhiều khả năng là lỗi thật, không phải báo nhầm.
 - 5 lượt còn lại chưa biết là máy sai hay người học đọc sai; cần người nghe. Vì vậy tỉ lệ báo nhầm thật nằm trong khoảng 0–5 trên 20 lượt, nếu hai lượt trên là lỗi thật.
 - Mẫu nhỏ, một người đọc. Bản ghi không bị vỡ tiếng.
+- Kiểm âm "th" bằng dạng sóng, không dùng model: ở `think`, `three`, `think about it` đọc đúng, người học gần như im lặng rồi bật mạnh (nhảy 30–40 dB trong 10 ms, tiếng xì dài 20–40 ms), giống lúc cố đọc thành /t/. Giọng mẫu đọc rõ /θ/ có tiếng xì dài 110–140 ms. Giới hạn: bộ khử ồn của trình duyệt có thể đã cắt bớt một tiếng xì yếu.
+- Vậy 5 trong 7 lượt bị báo có bằng chứng độc lập là đọc sai thật; `fan` và "the" còn chưa rõ. Báo nhầm thật nhiều khả năng không quá 2 lượt.
+- Đề xuất sửa AC11 và AC12 (cần Architect duyệt): thay "người học đánh giá" và giọng máy bằng bản ghi người bản xứ (đọc đúng, phải cho qua). Lý do: L-20261225-01.

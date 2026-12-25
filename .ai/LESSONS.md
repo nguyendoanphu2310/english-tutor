@@ -19,3 +19,19 @@ Correction:  Before recommending a tutor LLM, run the real system prompt on sent
 Scope:       project:english-tutor
 Status:      active
 ```
+
+```text
+ID:          L-20261225-01
+Class:       LC-4
+Date:        2026-12-25
+Trigger:     To decide whether the pronunciation checker raised false alarms, the learner was asked to
+             listen to their own recordings and say which were wrong; acceptance criterion AC12 of
+             2026122502 relies on the same judgement. The Architect: "I am relearning English, how
+             would I know whether I am right or wrong?"
+Root cause:  RC-6 — the learner's own opinion was used as the reference for pronunciation.
+Correction:  Judge the checker against a reference that does not depend on the learner: recordings of
+             native speakers (must pass), mistakes made on purpose (must be caught), or a measurement
+             of the sound itself. Ask the learner only what they can know: is it usable, is it clear.
+Scope:       project:english-tutor
+Status:      active
+```
