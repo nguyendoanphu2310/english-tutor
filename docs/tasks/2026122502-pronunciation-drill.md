@@ -100,3 +100,16 @@ Gate: dự án không có build hay test (`pnpm test` là placeholder), nên kh�
 
 - D1. Đo lại bằng giọng người thật (người học đọc khoảng 20 từ, mỗi từ đúng và sai) trước khi quyết định đi tiếp, hay đổi cách làm.
 - D1 đã duyệt (Architect, 2026-12-25: "Làm trang ghi âm"). Công cụ đo: `record_voice.py`, `record_voice.html`; bản ghi nằm trong `recordings/drill/`, đã git-ignore. Đã thử bằng micro giả, chưa thử bằng micro thật. Chờ người học ghi 40 lượt.
+
+### Đo trên giọng thật của người học (2026-12-25, 20 nội dung, mỗi nội dung đọc đúng và đọc sai, ngưỡng giữ nguyên)
+
+| | Bị báo khi cố đọc đúng | Bắt đúng âm khi cố đọc sai |
+|---|---|---|
+| Cách cũ | 11/20 | 13/20 |
+| Cách mới | 10/20 | 15/20 |
+| Cách mới, ghép câu tiếng Anh phía trước | 7/20 | 17/20 |
+
+- 7 lượt bị báo ở dòng cuối: `think`, `three`, `think about it` (θ→t); `fish`, `ship` (ʃ→s); `fan` (æ→ɛ); `wash the dishes` (ð→d ở "the").
+- `fish`, `ship`: đo phổ không dùng model cho thấy năng lượng 2–4 kHz so với trên 4,5 kHz là 0,02 và 0,07, giống /s/ của chính người học (0,05–0,07). `I like fish` là 0,18 và không bị báo. Nên hai lượt này nhiều khả năng là lỗi thật, không phải báo nhầm.
+- 5 lượt còn lại chưa biết là máy sai hay người học đọc sai; cần người nghe. Vì vậy tỉ lệ báo nhầm thật nằm trong khoảng 0–5 trên 20 lượt, nếu hai lượt trên là lỗi thật.
+- Mẫu nhỏ, một người đọc. Bản ghi không bị vỡ tiếng.
