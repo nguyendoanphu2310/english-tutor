@@ -33,6 +33,7 @@ const MAX_PRONUNCIATION_MISTAKES = 3;
 const DRILL_LANGUAGE = 'en';
 const MAX_DRILL_WORDS = 6;
 const MAX_DRILL_LENGTH = 60;
+const SLOW_SPEED = 0.6;
 
 function buildSystemPrompt(lang) {
     const { name } = LANGUAGES[lang];
@@ -111,9 +112,9 @@ function transcribeAudio(filePath, lang) {
     });
 }
 
-function textToSpeech(text, outPath, lang) {
+function textToSpeech(text, outPath, lang, speed) {
     const { voice, kokoroLang } = LANGUAGES[lang];
-    return callSpeechWorker('speak', { text, path: outPath, voice, lang: kokoroLang });
+    return callSpeechWorker('speak', { text, path: outPath, voice, lang: kokoroLang, speed });
 }
 
 // Event with the mispronounced words; mistakes is null when they could not be checked.
@@ -169,10 +170,10 @@ function completedReply(partialJson) {
     return match ? JSON.parse(match[1]) : null;
 }
 
-async function createReplyAudio(reply, lang) {
+async function createReplyAudio(reply, lang, speed = 1) {
     const name = `reply_${Date.now()}.wav`;
     const fullPath = path.join(__dirname, 'public', name);
-    await textToSpeech(reply, fullPath, lang);
+    await textToSpeech(reply, fullPath, lang, speed);
     setTimeout(() => fs.rmSync(fullPath, { force: true }), TTS_FILE_LIFETIME_MS);
     return `/${name}`;
 }
@@ -305,10 +306,13 @@ app.post('/api/drill/sample', async (req, res) => {
     const text = acceptDrill(req, res);
     if (!text) return;
     try {
-        if (!await callSpeechWorker('can_drill', {})) {
+        const words = await callSpeechWorker('describe', { text });
+        if (!words) {
             return res.status(503).json({ error: 'Chưa cài model chấm phát âm nên không luyện được.' });
         }
-        res.json({ text, audioUrl: await createReplyAudio(text, DRILL_LANGUAGE) });
+        const audioUrl = await createReplyAudio(text, DRILL_LANGUAGE);
+        const slowAudioUrl = await createReplyAudio(text, DRILL_LANGUAGE, SLOW_SPEED);
+        res.json({ text, words, audioUrl, slowAudioUrl });
     } catch (error) {
         console.error('Drill sample failed:', error);
         res.status(500).json({ error: 'Không tạo được giọng mẫu.' });

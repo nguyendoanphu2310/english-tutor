@@ -48,6 +48,10 @@ ALSO_RIGHT = {
 }
 DROPPED_AT_END = set("k s z t d p v f l θ ʃ tʃ dʒ".split())
 CONSONANTS = "p b t d k g f v θ ð s z ʃ ʒ tʃ dʒ m n ŋ l ɹ w j h".split()
+ONSET_CLUSTERS = set(
+    "pl pɹ pj bl bɹ bj tɹ tw dɹ dw kl kɹ kw kj gl gɹ fl fɹ fj vj θɹ ʃɹ mj hj "
+    "sp st sk sm sn sl sw spl spɹ stɹ skɹ skw".split()
+)
 # How much better (log-likelihood) a wrong sound must fit: one from the tables above, or any other.
 # Set on the "dev" and "test" recordings of measure_drill.py, never on "final".
 MAX_MISFIT = 5.2  # per sound, against the best the model can write down; above it, other words were said
@@ -105,6 +109,14 @@ def align(expected, heard):
     return pairs
 
 
+def natural(sound, heard, previous, following):
+    """Differences that come from the neighbouring sounds, in native speech too."""
+    if previous == "s" and (sound, heard) in {("p", "b"), ("t", "d"), ("k", "g")}:
+        return True  # "speak": no puff of air after s, so p sounds like b
+    before_r = following is not None and following[0] in "ɹə"
+    return before_r and {sound, heard} == {"i", "ɪ"}  # "here", "experience" are said with either
+
+
 def is_mistake(sound, heard, position, word_length):
     if sound in VOWELS or sound in "ɹhjɾ":
         return False  # vowels, r, h, y and the flapped t vary too much between accents
@@ -129,6 +141,36 @@ def sound_variants(phonemes):
     return [sounds] if joined == sounds else [sounds, joined]
 
 
+def syllables(phonemes):
+    """Splits a word for showing how to say it: [{sounds, stressed}].
+
+    Consonants between two vowels go to the second syllable as far as a word could start with them.
+    """
+    sounds = to_sounds(phonemes)
+    stressed_sound = len(to_sounds(phonemes.split("ˈ")[0])) if "ˈ" in phonemes else 0
+    starts = []  # first sound of every syllable
+    last_vowel = None
+    for i, sound in enumerate(sounds):
+        if sound not in VOWELS:
+            continue
+        glides_to_r = last_vowel == i - 1 and sound == "ə" and sounds[i - 1] in "iɪʊ" and sounds[i + 1:i + 2] == ["ɹ"]
+        if last_vowel is None:
+            starts.append(0)
+        elif not glides_to_r:  # "here" is one syllable
+            start = i
+            while start - 1 > last_vowel and can_start_word(sounds[start - 1:i]):
+                start -= 1
+            starts.append(start)
+        last_vowel = i
+    starts = starts or [0]
+    parts = [(start, end) for start, end in zip(starts, [*starts[1:], len(sounds)])]
+    return [{"sounds": sounds[start:end], "stressed": start <= stressed_sound < end} for start, end in parts]
+
+
+def can_start_word(consonants):
+    return len(consonants) == 1 and consonants[0] != "ŋ" or "".join(consonants) in ONSET_CLUSTERS
+
+
 def right_sounds(sound):
     names = [sound, *ALSO_RIGHT.get(sound, "").split()]
     if len(to_sounds(sound)) > 1 and sound.endswith("ɹ"):
@@ -143,14 +185,17 @@ def wrong_sounds(word_sounds, following):
         ends_word = i == len(word_sounds) - 1
         unreleased_p = sound == "p" and ends_word  # p and b sound alike there
         likely = [] if unreleased_p else CONFUSED_WITH.get(sound, "").split()
-        if sound == "ɪ" and word_sounds[i + 1:i + 2] == ["ɹ"]:
-            likely = []  # "here" is said with either vowel
+        previous = word_sounds[i - 1] if i else None
+        next_sound = following if ends_word else word_sounds[i + 1]
+        likely = [other for other in likely if not natural(sound, other, previous, next_sound)]
         found += [(i, other, PAIR_MARGINS.get((sound, other), LIKELY_MARGIN)) for other in likely]
         if sound not in CONSONANTS:
             continue
         same = {*likely, *right_sounds(sound), *("b" if unreleased_p else "")}
-        found += [(i, other, OTHER_MARGIN) for other in CONSONANTS if other not in same]
-        next_sound = following if ends_word else word_sounds[i + 1]
+        found += [
+            (i, other, OTHER_MARGIN) for other in CONSONANTS
+            if other not in same and not natural(sound, other, previous, next_sound)
+        ]
         blends_in = sound in "td" and next_sound is not None and next_sound not in VOWELS
         if not blends_in and len(word_sounds) > 1:
             dropped_often = ends_word and sound in DROPPED_AT_END
@@ -231,6 +276,12 @@ class PronunciationChecker:
             raise ValueError(f"expected {SAMPLE_RATE} Hz audio, got {sample_rate}")
         return samples
 
+    def describe(self, text):
+        """How to say every word: [{word, syllables: [{sounds, stressed}]}]."""
+        return [
+            {"word": word, "syllables": syllables(self.phonemize(word, "en-us"))} for word in re.findall(r"[\w'’]+", text)
+        ]
+
     def frame_scores(self, samples):
         """Score of every phoneme id in every 20 ms frame."""
         samples = (samples - samples.mean()) / np.sqrt(samples.var() + 1e-7)
@@ -252,7 +303,10 @@ class PronunciationChecker:
             start += len(sounds)
             if word.lower() in WEAK_WORDS:
                 continue
-            wrong = [(s, h) for i, (s, h) in enumerate(zip(sounds, heard)) if is_mistake(s, h, i, len(sounds))]
+            wrong = [
+                (s, h) for i, (s, h) in enumerate(zip(sounds, heard))
+                if is_mistake(s, h, i, len(sounds)) and not natural(s, h, sounds[i - 1] if i else None, None)
+            ]
             if wrong:
                 mistakes.append({"word": word, "expected": wrong[0][0], "heard": wrong[0][1] or ""})
         return mistakes
@@ -281,9 +335,9 @@ class PronunciationChecker:
         return np.array(wrong) - right
 
     def drill(self, path, text):
-        """Checks a recording of a known text: {matched, words: [{word, sounds: [{expected, heard}]}]}.
+        """Checks a recording of a known text: {matched, words: [{word, sounds: [{expected, heard, syllable}]}]}.
 
-        heard is null when right, "" when missing. matched is false when something else was said;
+        heard is null when right, "" when missing; syllable is the index in describe(). matched is false when something else was said;
         the sounds then mean nothing.
         """
         words = re.findall(r"[\w'’]+", text)
@@ -320,8 +374,17 @@ class PronunciationChecker:
             for (i, other, needed), margin in zip(alternatives, margins):
                 if margin - needed > worst.get(i, (0.0,))[0]:
                     worst[i] = (margin - needed, other)
+            syllable_of = [
+                index for index, syllable in enumerate(syllables(self.phonemize(word, "en-us"))) for _ in syllable["sounds"]
+            ]
             result.append({"word": word, "sounds": [
-                {"expected": sound, "heard": worst[i][1] if i in worst else None} for i, sound in enumerate(part)
+                {
+                    "expected": sound,
+                    "heard": worst[i][1] if i in worst else None,
+                    # a part may join two sounds of the word into one
+                    "syllable": syllable_of[len(to_sounds("".join(part[:i])))],
+                }
+                for i, sound in enumerate(part)
             ]})
             start += len(part)
         return {"matched": True, "words": result}

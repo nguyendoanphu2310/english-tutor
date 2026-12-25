@@ -43,11 +43,15 @@ Drill, English only: practising a word or phrase until it is right twice in a ro
 LLM or `turns`, and MicVAD accepts shorter speech and a shorter pause.
 
 ```text
-POST /api/drill/sample {text, language}  → speech_worker.py `can_drill`, `speak` → {text, audioUrl}
+POST /api/drill/sample {text, language}  → speech_worker.py `describe`, `speak` twice (normal, slow)
+                                         → {text, words: [{word, syllables}], audioUrl, slowAudioUrl}
 POST /api/drill/check  multipart: audio, text, language → speech_worker.py `drill` (pronunciation.py:
      right sound vs the ones it is confused with, scored after the fixed clip drill_lead_in.wav)
-                                         → {matched, words: [{word, sounds: [{expected, heard}]}]}
+                                         → {matched, words: [{word, sounds: [{expected, heard, syllable}]}]}
 ```
+
+`public/sounds.js` turns those sounds into what the learner sees: a Vietnamese-style spelling, what to do
+with the mouth, and a mouth position drawn by `public/libs/vocal-tract-viz.js` (MIT, 0.4.1, copied).
 
 The checker is wrong on about 1 right word in 10 (`python measure_drill.py people`), so a drill can
 always be skipped.

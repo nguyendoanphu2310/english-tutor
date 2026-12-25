@@ -7,6 +7,8 @@
     <title>AI English Tutor</title>
     <script src="/libs/ort.min.js"></script>
     <script src="/libs/bundle.min.js"></script>
+    <script src="/libs/vocal-tract-viz.js"></script>
+    <script src="/sounds.js"></script>
     <style>
         body {
             font-family: system-ui, sans-serif;
@@ -204,6 +206,63 @@
             font-weight: bold;
         }
 
+        .drill-guide {
+            font-size: 20px;
+            letter-spacing: 0.02em;
+        }
+
+        .drill-guide .word + .word {
+            margin-left: 18px;
+        }
+
+        .drill-guide .foreign {
+            color: #7dd3fc;
+        }
+
+        .drill-guide .wrong {
+            border-bottom: 3px solid #f87171;
+        }
+
+        .drill-guide .ipa,
+        .drill-note {
+            margin-top: 2px;
+            font-size: 13px;
+            letter-spacing: normal;
+            color: #94a3b8;
+        }
+
+        .drill-problem {
+            font-weight: bold;
+            color: #fca5a5;
+        }
+
+        .mouths {
+            display: flex;
+            gap: 10px;
+            margin-top: 10px;
+        }
+
+        .mouths figure {
+            flex: 1;
+            max-width: 50%;
+            margin: 0;
+            padding: 8px;
+            border-radius: 10px;
+            background: #f8fafc;
+            color: #0f172a;
+            font-size: 13px;
+            line-height: 1.35;
+        }
+
+        .mouths figure.needed {
+            outline: 3px solid #22c55e;
+        }
+
+        .mouths svg {
+            display: block;
+            width: 100%;
+        }
+
         .drill-actions {
             display: flex;
             flex-wrap: wrap;
@@ -258,8 +317,10 @@
     <div id="chat" class="chat-box"></div>
     <section id="drill" class="drill" aria-label="Luyện phát âm" hidden>
         <div id="drillText" class="drill-text"></div>
+        <div id="drillGuide" class="drill-guide"></div>
         <div class="drill-actions">
             <button type="button" id="drillSample" class="replay">▶ Nghe mẫu</button>
+            <button type="button" id="drillSlow" class="replay">▶ Nghe chậm</button>
             <button type="button" id="drillReading" class="replay">▶ Nghe giọng anh</button>
             <button type="button" id="drillSkip">Bỏ qua</button>
         </div>
@@ -470,9 +531,11 @@
         const autoDrillEl = document.getElementById('autoDrill');
         const drillEl = document.getElementById('drill');
         const drillSampleEl = document.getElementById('drillSample');
+        const drillSlowEl = document.getElementById('drillSlow');
+        const drillGuideEl = document.getElementById('drillGuide');
         const drillReadingEl = document.getElementById('drillReading');
         const drillResultEl = document.getElementById('drillResult');
-        let drill = null;           // { text, loading, checking, streak, wrong, sample, reading }
+        let drill = null;           // { text, words, loading, checking, streak, wrong, sample, slowSample, reading }
 
         autoDrillEl.checked = localStorage.getItem(AUTO_DRILL_KEY) === '1';
         autoDrillEl.onchange = () => {
@@ -480,6 +543,7 @@
             if (!autoDrillEl.checked) closeDrill();
         };
         drillSampleEl.onclick = () => toggleReplay(drillSampleEl, drill.sample);
+        drillSlowEl.onclick = () => toggleReplay(drillSlowEl, drill.slowSample);
         drillReadingEl.onclick = () => toggleReplay(drillReadingEl, drill.reading);
         document.getElementById('drillSkip').onclick = () => closeDrill();
         document.getElementById('drillForm').onsubmit = (event) => {
@@ -511,7 +575,7 @@
         async function openDrill(text) {
             if (replayLocked()) return;
             stopReplay();
-            const session = { text, loading: true, checking: false, streak: 0, wrong: 0, sample: null, reading: null };
+            const session = { text, loading: true, checking: false, streak: 0, wrong: 0, reading: null };
             drill = session;
             if (myvad) setMic(false);
             refreshReplayButtons();
@@ -522,10 +586,13 @@
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ text, language: languageEl.value })
                 });
-                const audio = await fetch(sample.audioUrl);
-                if (!audio.ok) throw new Error('Không tải được giọng mẫu.');
-                session.sample = await audio.blob();
+                [session.sample, session.slowSample] = await Promise.all([sample.audioUrl, sample.slowAudioUrl].map(async (url) => {
+                    const audio = await fetch(url);
+                    if (!audio.ok) throw new Error('Không tải được giọng mẫu.');
+                    return audio.blob();
+                }));
                 session.text = sample.text;
+                session.words = sample.words;
             } catch (e) {
                 if (drill === session) closeDrill(drillError(e));
                 return;
@@ -534,6 +601,7 @@
             session.loading = false;
             document.getElementById('drillText').textContent = session.text;
             drillReadingEl.hidden = true;
+            showDrillGuide(session.words);
             showDrillResult(['Nghe mẫu rồi đọc lại.']);
             drillEl.hidden = false;
             document.body.classList.add('drilling');
@@ -564,9 +632,82 @@
             if (!drill && !replaying) openDrill(turn.mispronounced);
         }
 
+        // Every word spelled the Vietnamese way, syllable by syllable, with the wrong syllable marked.
+        function showDrillGuide(words, mistake) {
+            drillGuideEl.replaceChildren();
+            const spelling = document.createElement('div');
+            const ipa = document.createElement('div');
+            ipa.className = 'ipa';
+            words.forEach(({ syllables }, w) => {
+                if (w > 0) spelling.append(' ');
+                const wordEl = document.createElement('span');
+                wordEl.className = 'word';
+                syllables.forEach((syllable, i) => {
+                    if (i > 0) wordEl.append(' – ');
+                    const syllableEl = document.createElement(syllable.stressed ? 'strong' : 'span');
+                    if (mistake?.wordIndex === w && mistake.syllable === i) syllableEl.className = 'wrong';
+                    spellSyllable(syllable, syllables.length > 1, (text, foreign) => {
+                        const soundEl = document.createElement('span');
+                        if (foreign) soundEl.className = 'foreign';
+                        soundEl.textContent = text;
+                        syllableEl.append(soundEl);
+                    });
+                    wordEl.append(syllableEl);
+                });
+                spelling.append(wordEl);
+            });
+            const symbols = words.map(({ syllables }) => syllables
+                .map(({ sounds, stressed }) => (stressed && syllables.length > 1 ? 'ˈ' : '') + sounds.join('').replaceAll('ɹ', 'r')).join('.'));
+            const legend = [`/${symbols.join(' ')}/`];
+            if (words.some(({ syllables }) => syllables.length > 1)) legend.push('chữ hoa: đọc nhấn');
+            if (spelling.querySelector('.foreign')) legend.push('chữ xanh: tiếng Việt không có, nghe theo mẫu');
+            ipa.textContent = legend.join(' · ');
+            drillGuideEl.append(spelling, ipa);
+        }
+
         function showDrillResult(lines) {
             drillResultEl.replaceChildren();
             lines.forEach(line => addLine(drillResultEl, line));
+        }
+
+        // One mistake at a time: where it is, what to change, and how the mouth should look.
+        function showMistake({ word, wordIndex, syllable, expected, heard }) {
+            const { syllables } = drill.words[wordIndex];
+            let where = `Từ "${word}"`;
+            if (syllables.length > 1) {
+                where += ', âm tiết "';
+                spellSyllable(syllables[syllable], true, (text) => { where += text; });
+                where += '"';
+            }
+            const problemEl = document.createElement('div');
+            problemEl.className = 'drill-problem';
+            problemEl.textContent = `✗ ${where}: ${describeMistake(expected, heard)}.`;
+            const fixEl = document.createElement('div');
+            fixEl.textContent = howToFix(expected, heard);
+
+            const mouthsEl = document.createElement('div');
+            mouthsEl.className = 'mouths';
+            const needed = SOUNDS[expected]?.pose;
+            const actual = SOUNDS[heard]?.pose;
+            if (needed && actual && actual !== needed) mouthsEl.append(mouthFigure(actual, 'Có lẽ anh đang để', ''));
+            if (needed) mouthsEl.append(mouthFigure(needed, 'Cần để', 'needed'));
+            const noteEl = document.createElement('div');
+            noteEl.className = 'drill-note';
+            noteEl.textContent = 'Hình cắt ngang, mặt quay sang trái. Chấm đỏ: chỗ chạm. Mũi tên: đường hơi ra.';
+            drillResultEl.prepend(problemEl, fixEl, mouthsEl, ...(needed ? [noteEl] : []));
+            showDrillGuide(drill.words, { wordIndex, syllable });
+            window.scrollTo(0, document.body.scrollHeight);
+        }
+
+        function mouthFigure(pose, title, className) {
+            const figure = document.createElement('figure');
+            figure.className = className;
+            const picture = document.createElement('div');
+            const caption = document.createElement('figcaption');
+            caption.textContent = `${title}: ${MOUTHS[pose].caption}`;
+            drawMouth(picture, pose);
+            figure.append(picture, caption);
+            return figure;
         }
 
         async function checkReading(audio) {
@@ -582,40 +723,44 @@
             formData.append('text', session.text);
             formData.append('language', languageEl.value);
             formData.append('audio', session.reading, 'reading.wav');
-            let lines;
+            let judged;
             try {
                 const result = await drillRequest('/api/drill/check', { body: formData });
                 if (drill !== session) return;
-                lines = judgeReading(session, result);
+                judged = judgeReading(session, result);
             } catch (e) {
                 if (drill !== session) return;
-                lines = [drillError(e)];
+                judged = { lines: [drillError(e)] };
             }
             session.checking = false;
             if (session.streak >= RIGHT_READINGS_TO_PASS) {
                 return closeDrill(`Đạt! Anh đọc đúng "${session.text}" ${RIGHT_READINGS_TO_PASS} lần liền. Nói chuyện tiếp nhé.`);
             }
-            showDrillResult(lines);
+            showDrillGuide(session.words);
+            showDrillResult(judged.lines);
+            if (judged.mistake) showMistake(judged.mistake);
             listening();
             refreshReplayButtons();
         }
 
-        // Counts the reading and returns what to tell the user about it.
+        // Counts the reading. Returns the first mistake, if any, and what else to tell the user.
         function judgeReading(session, { matched, words }) {
-            const problems = words.flatMap(({ word, sounds }) => sounds
+            const mistakes = words.flatMap(({ word, sounds }, wordIndex) => sounds
                 .filter(({ heard }) => heard !== null)
-                .map(({ expected, heard }) => `✗ ${word}: ${heard ? `nghe như /${heard}/, cần /${expected}/` : `thiếu âm /${expected}/`}`));
-            if (matched && problems.length === 0) {
+                .map((sound) => ({ word, wordIndex, ...sound })));
+            if (matched && mistakes.length === 0) {
                 session.streak++;
-                return ['✓ Đúng rồi. Đọc thêm một lần nữa cho chắc.'];
+                return { lines: ['✓ Đúng rồi. Đọc thêm một lần nữa cho chắc.'] };
             }
             session.streak = 0;
             session.wrong++;
-            const lines = matched ? [...problems, 'Nghe mẫu rồi đọc lại.'] : [`Máy không nghe ra "${session.text}". Đọc lại rõ hơn nhé.`];
+            const lines = [];
+            if (!matched) lines.push(`Máy không nghe ra "${session.text}". Đọc lại rõ hơn nhé.`);
+            if (mistakes.length > 1) lines.push(`Sửa chỗ này trước đã. Còn ${mistakes.length - 1} chỗ nữa để sau.`);
             if (session.wrong >= WRONG_READINGS_BEFORE_HINT) {
                 lines.push(`Đã ${session.wrong} lần chưa đạt. Máy cũng có thể chấm nhầm từ này: nếu nghe đã giống mẫu, anh bấm "Bỏ qua".`);
             }
-            return lines;
+            return { mistake: mistakes[0], lines };
         }
 
         // Stop whatever the AI is doing for the current turn; the user is still talking.
@@ -749,8 +894,7 @@
         function showPronunciation(bubble, mistakes) {
             if (!mistakes) return addLine(bubble, '🗣️ Không chấm được phát âm', 'pronunciation');
             for (const { word, expected, heard } of mistakes) {
-                const problem = heard ? `nghe như /${heard}/, cần /${expected}/` : `thiếu âm /${expected}/ ở cuối`;
-                const line = addLine(bubble, `🗣️ ${word}: ${problem}`, 'pronunciation');
+                const line = addLine(bubble, `🗣️ ${word}: ${describeMistake(expected, heard)}`, 'pronunciation');
                 if (canDrill()) addPracticeButton(line, word);
             }
         }

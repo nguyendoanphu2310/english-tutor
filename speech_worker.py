@@ -66,8 +66,8 @@ def transcribe(path, model, lang, help_model, help_lang):
     return {"text": " ".join(s.text.strip() for s in segments).strip(), "lang": lang}
 
 
-def speak(text, path, voice, lang):
-    samples, sample_rate = kokoro.create(text, voice=voice, speed=1.0, lang=lang)
+def speak(text, path, voice, lang, speed=1.0):
+    samples, sample_rate = kokoro.create(text, voice=voice, speed=speed, lang=lang)
     sf.write(path, samples, sample_rate)
 
 
@@ -85,11 +85,12 @@ def drill(path, text):
     return pronunciation().drill(path, text)
 
 
-def can_drill():
-    return pronunciation_checker is not None
+def describe(text):
+    """How to say the words, or None when no drill is possible."""
+    return pronunciation_checker and pronunciation_checker.describe(text)
 
 
-COMMANDS = {"transcribe": transcribe, "speak": speak, "pronounce": pronounce, "drill": drill, "can_drill": can_drill}
+COMMANDS = {"transcribe": transcribe, "speak": speak, "pronounce": pronounce, "drill": drill, "describe": describe}
 
 for line in sys.stdin:
     request = json.loads(line)

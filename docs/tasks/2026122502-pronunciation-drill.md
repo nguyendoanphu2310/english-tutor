@@ -174,13 +174,14 @@ Giới hạn:
 - Bộ giọng máy `final` với câu ghép: từ đơn báo nhầm 37/140, bắt đúng 301/359; cụm từ 15/80 và 168/216. Từ đơn tốt hơn, cụm từ kém hơn một chút. Chưa có cụm từ của người bản xứ để đối chiếu.
 - Chưa thử bằng micro thật, và chưa chạy cùng LLM thật.
 
-## 10. Bổ sung: chỉ cách sửa, không chỉ nêu ký hiệu (TẠM DỪNG)
+## 10. Bổ sung: chỉ cách sửa, không chỉ nêu ký hiệu (APPROVED)
 
 Phản hồi của Architect sau khi dùng thật (2026-12-25, từ "experience", 4 dòng lỗi): không biết phiên âm của từ và không biết đọc sao cho đúng, nên không sửa được. L-20261225-02.
 
 - AC14. Nếu khung luyện mở, thì thấy phiên âm của cả từ, kèm cách đọc gần đúng viết theo âm tiết bằng chữ Việt, âm tiết nhấn được làm nổi.
 - AC15. Nếu đọc sai, thì khung chỉ nêu một lỗi, là lỗi đầu tiên trong từ: ở âm tiết nào, và đặt lưỡi, môi, hơi ra sao, bằng tiếng Việt, hiểu được mà không cần biết ký hiệu. Sửa xong lỗi đó mới nêu lỗi tiếp theo.
 - AC16. Nếu bấm "Nghe chậm", thì nghe được giọng mẫu chậm của từ đó.
+- AC18. Nếu đọc sai, thì khung có hình cắt ngang miệng cho âm cần đọc, và cho âm máy nghe được nếu có; chỗ lưỡi, môi chạm khớp với bộ hình tham chiếu (drammock/phonetics-teaching-assets) ở những âm bộ đó có.
 - AC17. Nếu đọc /p t k/ sau /s/, hoặc /i/ trước "r", theo cách người bản xứ vẫn đọc, thì không bị báo sai; và AC11 vẫn đạt.
 
 KNOWN: espeak ghi "experience" là `ɛkspˈiəɹɪəns`. INFERRED, chưa đo: hai dòng "/b/ thay /p/" và "/ɪ/ thay /i/" nhiều khả năng là báo nhầm. Sau /s/, người bản xứ đọc /p/ không bật hơi nên gần /b/; và trước "r" họ đọc /ɪ/ hay /i/ đều được. `wrong_sounds` mới miễn trường hợp cần /ɪ/ trước r, chưa miễn chiều ngược lại.
@@ -194,3 +195,31 @@ Kế hoạch:
 Giới hạn: chữ Việt chỉ gần đúng (tiếng Việt không có "th", "sh" cuối từ), nên luôn đi kèm giọng mẫu và cách đặt miệng.
 
 Quyết định (Architect, 2026-12-25: "Thử Engclaw trước"): tạm dừng § 10. Engclaw (github.com/pikann/engclaw, GPL-3.0) đã có mẹo đặt lưỡi tiếng Việt, hình môi và lưỡi, luyện lại từng từ. Hợp thì dùng nó để luyện phát âm và bỏ § 10. Không hợp thì làm tiếp § 10, hình lấy từ `vocal-tract-viz` (MIT, npm 0.4.1) thay vì tự vẽ, sau khi đối chiếu với tài liệu ngữ âm; không chép mã hay lời chỉ dẫn của Engclaw vì giấy phép GPL.
+
+Architect, 2026-12-25 ("Làm tiếp khung luyện"): không cài Engclaw; duyệt § 10 với hình từ `vocal-tract-viz` sau khi kiểm tra.
+
+## 11. Triển khai § 10
+
+- `pronunciation.py`: `natural()` miễn /p t k/ sau /s/ và /i/–/ɪ/ trước r hoặc ə, dùng cho cả `drill()` lẫn `check()`; `syllables()`, `describe()`; `drill()` trả thêm `syllable`.
+- `speech_worker.py`: `describe` thay `can_drill`; `speak` có `speed`. `server.js`: `/api/drill/sample` trả thêm `words`, `slowAudioUrl`.
+- `public/sounds.js` (mới): cách viết, mẹo, khẩu hình cho từng âm. `public/libs/vocal-tract-viz.js` (mới, MIT): đã đọc mã, chỉ vẽ SVG, không gọi mạng.
+- `public/index.html`: khung luyện mới; dòng báo lỗi trong hội thoại cũng bỏ ký hiệu.
+
+Lệch so với kế hoạch: không dùng bảng khẩu hình của thư viện, vì nó vẽ /s/ giống /t/ và /r/ giống /ʃ/; tự đặt 19 khẩu hình.
+
+| AC | Kết quả |
+|---|---|
+| AC11 | Đạt, không đổi: 5/50 (10%) và 17/20 (85%), từ file |
+| AC14 | Đạt: "experience" → ek – SPIA – ri – ơns |
+| AC15 | Đạt với experience (thiếu k, thiếu n), ship, fish, three, wash the dishes |
+| AC16 | Đạt: mẫu 1,28 giây, chậm 2,20 giây; micro tắt khi phát |
+| AC17 | Đạt trên giọng máy: 16 từ như speak, here, experience, 8 giọng đọc đúng, báo sai từ 58/128 còn 9/128 (`check()`: 37 còn 18). Chưa có bản ghi người bản xứ cho các từ này |
+| AC18 | Đạt: θ, t, s, ʃ, f, k, n, ŋ khớp chỗ chạm với bộ hình tham chiếu khi so bằng mắt |
+
+Đã chạy app thật trong trình duyệt tích hợp, micro giả; xem ở 1024 và 375 px. Lỗi thiếu âm của "experience" thử bằng giọng máy.
+
+Giới hạn:
+- Thiếu âm ở giữa từ hay bị bỏ lọt: "experience" đọc thiếu k hoặc thiếu n bằng giọng máy, mỗi loại chỉ bắt 2/8.
+- Bộ tham chiếu không có /l/, /tʃ/, /dʒ/, và /r/ là kiểu cong lưỡi: khẩu hình các âm này đặt theo mô tả ngữ âm, chưa có hình đối chiếu.
+- Nguyên âm khác nhau ít trên hình cắt ngang. Chưa có người biết ngữ âm xem lại mẹo và hình.
+- Chưa chạy lại nói chen và nghe lại sau thay đổi này; chưa thử micro thật.
