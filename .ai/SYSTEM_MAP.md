@@ -32,6 +32,9 @@ Node (server.js, Express 5, :3000 on 0.0.0.0)          response = one JSON event
 Browser
 10  plays the reply, adds the correction to the same bubble and mispronounced words to the user's
     user speaks before playback ends → request aborted, bubbles removed, back to 2 merged
+    "Nghe lại" on a bubble replays the turn's WAV, or a copy of the reply audio fetched on arrival
+    (page memory only, gone on reload or language change); the mic is off during a replay, and the
+    buttons are locked from speech start until the reply has been played
 ```
 
 `speech_worker.py` is one long-lived child of the server (JSON lines over stdin/stdout, one request
