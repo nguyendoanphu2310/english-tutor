@@ -7,3 +7,4 @@
 - [ ] [2026121905](docs/tasks/2026121905-vietnamese-help-and-text-chat.md) Bí thì nói tiếng Việt hoặc gõ chat, AI chỉ cách nói — MEDIUM
 - [ ] [2026121906](docs/tasks/2026121906-better-english-recognition.md) Ghi đúng hơn câu tiếng Anh nói bằng giọng Việt — MEDIUM
 - [ ] [2026122501](docs/tasks/2026122501-replay-voice.md) Nghe lại câu AI trả lời và câu mình vừa nói — LOW
+- [ ] [2026122502](docs/tasks/2026122502-pronunciation-drill.md) Luyện phát âm một từ hoặc cụm từ đến khi đúng — MEDIUM, không làm song song với 2026121906

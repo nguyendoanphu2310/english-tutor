@@ -1,0 +1,68 @@
+# Luyện phát âm một từ hoặc cụm từ đến khi đúng
+
+- **Mã task:** 2026122502
+- **Status:** PLANNED
+- **Risk:** MEDIUM — thêm API mới, thêm một chế độ dùng chung micro với hội thoại; revert được.
+- **Class:** SOFT
+- **AI-OS:** 1.4.0
+
+## 1. Yêu cầu
+
+Người học đang sai một từ thì không được để sai tiếp: tách từ hoặc cụm từ đó ra, nghe mẫu, đọc lại, được chỉ rõ sai âm nào, lặp đến khi đúng rồi quay lại hội thoại. Có công tắc bật/tắt. Chỉ tiếng Anh.
+
+- AC1. Nếu công tắc "Luyện từ sai" đang bật, khi một lượt nói có từ bị báo sai và AI đã nói xong, thì khung luyện tự mở với từ sai đầu tiên.
+- AC2. Nếu công tắc đang tắt, khi có từ bị báo sai, thì hội thoại chạy như hiện nay; cạnh từ đó có nút "Luyện" để tự mở. Trạng thái công tắc còn nguyên sau khi tải lại trang.
+- AC3. Nếu gõ một từ hoặc cụm từ tiếng Anh (tối đa 6 từ) vào ô luyện, thì khung luyện mở với đúng nội dung đó.
+- AC4. Nếu khung luyện đang mở, thì nghe được giọng mẫu, nghe lại được giọng mình, và tiếng mẫu không bị thu thành lần đọc.
+- AC5. Nếu đọc sai, thì khung chỉ ra từ nào, âm nào cần và âm nghe được, rồi chờ đọc lại.
+- AC6. Nếu đọc đúng 2 lần liền, thì báo đạt, đóng khung và quay lại hội thoại.
+- AC7. Nếu bấm "Bỏ qua" hoặc tắt chế độ luyện, thì quay lại hội thoại ngay, dù chưa đạt.
+- AC8. Nếu đang luyện, thì lần đọc không gửi tới LLM và không vào lịch sử hội thoại.
+- AC9. Nếu đọc từ ngắn như "ship" hay "fan", thì vẫn được chấm, không bị bỏ qua vì quá ngắn.
+- AC10. Nếu chọn ngôn ngữ khác tiếng Anh, hoặc thiếu model âm vị, thì không vào được khung luyện, hội thoại vẫn chạy.
+- AC11. Nếu chạy bộ mẫu giọng máy ở bước 1 (từ đơn và cụm từ), thì đọc đúng bị báo sai không quá 5%, đọc sai có chủ ý được bắt đúng âm ít nhất 80%.
+- AC12. Nếu người học đọc 10 từ hay sai bằng giọng thật, thì họ thấy đa số lời chấm là đúng (người học đánh giá).
+
+## 2. Đã đọc và đã đo
+
+Đọc: `server.js`, `speech_worker.py`, `pronunciation.py`, `public/index.html`, `public/libs/frame-processor.js`, `.ai/` (SYSTEM_MAP, CURRENT, INVARIANTS, DECISIONS, BOUNDARIES), task 2026121904, 2026122501, 2026121906. Cổng cấu trúc đạt. INVARIANTS, DECISIONS, BOUNDARIES đều rỗng. Chưa có chế độ luyện từ trong code.
+
+Đo bộ chấm hiện tại trên từ đơn, 2 giọng Kokoro:
+
+| | Kết quả |
+|---|---|
+| Đọc đúng, 32 lần | 5 báo nhầm (16%): `ship`, `fish` ×2, `think`, `girl` |
+| Đọc sai, 24 lần | 18 bị báo, nhưng 4 trong đó nêu sai lý do (`sheep`, `fis`) |
+| Lọt hẳn | `lice` cho `rice`, `leave` cho `live`, `word` cho `world` |
+| Thời gian chấm | khoảng 0,2 giây |
+
+## 3. Known / Inferred / Unknown
+
+- KNOWN: trong câu đầy đủ, báo nhầm chỉ 2/400 từ (2026121904). Từ đơn tệ hơn hẳn, nên **không dùng nguyên bộ chấm hiện tại** cho khung luyện: người học sẽ bị bắt đọc lại từ đã đúng.
+- KNOWN: `is_mistake` cố ý bỏ qua nguyên âm, `r`, và `t d n l` cuối từ; vì thế `rice`, `live`, `world` lọt.
+- KNOWN: micro bỏ đoạn nói dưới 400 ms (`frame-processor.js:15`); MicVAD có `setOptions` để đổi lúc chạy.
+- INFERRED: khi biết trước từ cần đọc, so điểm của model giữa âm đúng và các âm hay nhầm sẽ chắc hơn là đọc âm nghe được rồi so chuỗi. Chưa thử.
+- UNKNOWN: độ chính xác với cụm từ và với giọng người Việt thật (AC11, AC12).
+
+## 4. Ảnh hưởng
+
+Dễ hỏng nhất: vòng bật/tắt micro, nói chen và nghe lại. `/api/talk` và cách chấm trong hội thoại giữ nguyên. Worker Python xử lý từng việc một, nên lần chấm có thể chờ việc đang chạy.
+2026121906 (PLANNED) cũng sửa `server.js`, `speech_worker.py`, `index.html`: không làm song song.
+
+## 5. Kế hoạch
+
+1. **Thử bộ chấm trước:** `pronunciation.py` thêm cách chấm cho nội dung biết trước: với từng âm, so điểm model của âm đúng với các âm hay nhầm (θ/t/s, ð/d/z, v/b, ʃ/s, r/l, ɪ/iː, thiếu âm cuối…). Đo theo AC11 trên từ đơn và cụm từ. Không đạt thì dừng, báo kết quả, chưa làm giao diện.
+2. `speech_worker.py`: lệnh `drill` trả về từng từ, từng âm đúng hay sai.
+3. `server.js`: `POST /api/drill/sample` (giọng mẫu) và `POST /api/drill/check` (âm thanh và nội dung cần đọc). Kiểm độ dài, chỉ nhận `en`; xóa file ghi âm sau khi chấm.
+4. `public/index.html`: công tắc, nút "Luyện" cạnh từ sai, ô nhập từ/cụm từ, khung luyện. Khi khung mở, đoạn thu đi tới `/api/drill/check` thay vì `/api/talk`, và micro nhận đoạn ngắn hơn, chờ im lặng ngắn hơn; đóng khung thì trả lại như cũ.
+5. Cập nhật `.ai/SYSTEM_MAP.md`.
+
+**Reuse:** `createReplyAudio`, `callSpeechWorker`, `to_sounds`, phần nạp model của `PronunciationChecker`, `setMic`, `float32ToWav`, nghe lại. Viết mới phần chấm từng âm vì cách hiện có không đạt trên từ đơn.
+
+**Phương án khác:**
+- Dùng nguyên bộ chấm hiện tại: nhanh hơn, nhưng 16% từ đúng bị báo sai.
+- Để AI nhắc đọc lại trong hội thoại: ít việc hơn, nhưng LLM chỉ thấy chữ, không nghe được đúng sai.
+
+**Ngoài phạm vi:** danh sách từ hay sai để ôn lại ngày sau.
+
+**Kiểm chứng:** bước 1 chạy script đo (AC11). AC1–AC10 chạy app thật với micro giả phát WAV, như 2026122501, kèm kiểm lại nói chen và nghe lại. AC12 cần người học đọc.
