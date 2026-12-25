@@ -116,3 +116,21 @@ Gate: dự án không có build hay test (`pnpm test` là placeholder), nên kh�
 - Kiểm âm "th" bằng dạng sóng, không dùng model: ở `think`, `three`, `think about it` đọc đúng, người học gần như im lặng rồi bật mạnh (nhảy 30–40 dB trong 10 ms, tiếng xì dài 20–40 ms), giống lúc cố đọc thành /t/. Giọng mẫu đọc rõ /θ/ có tiếng xì dài 110–140 ms. Giới hạn: bộ khử ồn của trình duyệt có thể đã cắt bớt một tiếng xì yếu.
 - Vậy 5 trong 7 lượt bị báo có bằng chứng độc lập là đọc sai thật; `fan` và "the" còn chưa rõ. Báo nhầm thật nhiều khả năng không quá 2 lượt.
 - Đề xuất sửa AC11 và AC12 (cần Architect duyệt): thay "người học đánh giá" và giọng máy bằng bản ghi người bản xứ (đọc đúng, phải cho qua). Lý do: L-20261225-01.
+
+### Đo trên người bản xứ (2026-12-25)
+
+50 bản ghi từ đơn, 17 từ, 9 người tự khai tiếng Anh là tiếng mẹ đẻ, từ Lingua Libre trên Wikimedia Commons. Lưu trong `recordings/native/`, không vào git. Architect duyệt tải 149 bản; chỉ dùng 50 vì các bản còn lại không rõ người đọc có phải bản xứ, đã dừng tải ở 54.
+
+| | Người bản xứ bị báo sai | Người học cố đọc sai, bắt đúng âm |
+|---|---|---|
+| Cách cũ | 5/50 | 13/20 |
+| Cách mới | 9/50 | 15/20 |
+| Cách mới, ghép câu (4 lần chạy mỗi bộ) | 4–6/50 (8–12%) | 17/20 |
+
+- Kết quả dao động vì câu ghép được tạo lại mỗi lần và giọng máy không cho ra y hệt. Khi làm thật phải dùng một câu ghi sẵn, cố định. Trên giọng người học, lượt đọc đúng bị báo 7–8/20.
+- Báo nhầm rơi vào `think`, `three`, `school`, `sleep`, `seat`, `fan`, và chỉ ở 2 trong 9 người. Không có cụm từ nào trong bộ này.
+- /ʃ/: tỉ lệ năng lượng 2–4 kHz / trên 4,5 kHz của người bản xứ là 0,8–17 (12 bản `fish`, `ship`, `sheep`); người học 0,02 và 0,07. Khẳng định `fish`, `ship` của người học là lỗi thật.
+- /θ/: tiếng xì trước nguyên âm của người bản xứ dài 170–300 ms; `three` của người học 30 ms, là lỗi khá chắc. `think` có 150 ms nhưng rất nhỏ, chưa chắc. Đính chính: "nhảy 30–40 dB" nêu ở trên không phải bằng chứng, người bản xứ cũng nhảy 40–69 dB.
+- Script đo của phần này chưa đưa vào repo.
+
+Đề xuất chờ duyệt: làm bước 2–4 với cách ghép câu; AC11 đổi thành "người bản xứ bị báo sai không quá 12%, bắt đúng ít nhất 80% lỗi cố ý của người học"; AC12 bỏ; đọc 3 lần chưa đạt thì khung gợi ý bỏ qua, vì máy có thể sai với đúng từ đó.
