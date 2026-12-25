@@ -35,3 +35,18 @@ Correction:  Judge the checker against a reference that does not depend on the l
 Scope:       project:english-tutor
 Status:      active
 ```
+
+```text
+ID:          L-20261225-02
+Class:       LC-4
+Date:        2026-12-25
+Trigger:     The drill panel answered a reading of "experience" with four lines such as "nghe như /ɪ/,
+             cần /i/". The Architect: he cannot tell the IPA of the word nor how to say it right, so he
+             cannot fix anything. The panel had been tested for showing the sound, not for being usable.
+Root cause:  RC-6 — it was assumed that a learner reads IPA symbols; nobody had said so.
+Correction:  Feedback to the learner says, in Vietnamese and without needing IPA, where in the word the
+             mistake is and what to do with the mouth. Check it by reading the message as someone who
+             knows no IPA: is the next action clear?
+Scope:       project:english-tutor
+Status:      active
+```

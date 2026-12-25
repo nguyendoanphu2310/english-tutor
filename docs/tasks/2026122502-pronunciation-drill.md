@@ -173,3 +173,22 @@ Giới hạn:
 - Đã thử cắt im lặng còn 0,1, 0,3, 0,5 giây: không tốt hơn rõ rệt (4–8/50), không đưa vào.
 - Bộ giọng máy `final` với câu ghép: từ đơn báo nhầm 37/140, bắt đúng 301/359; cụm từ 15/80 và 168/216. Từ đơn tốt hơn, cụm từ kém hơn một chút. Chưa có cụm từ của người bản xứ để đối chiếu.
 - Chưa thử bằng micro thật, và chưa chạy cùng LLM thật.
+
+## 10. Bổ sung: chỉ cách sửa, không chỉ nêu ký hiệu (PLANNED, chờ duyệt)
+
+Phản hồi của Architect sau khi dùng thật (2026-12-25, từ "experience", 4 dòng lỗi): không biết phiên âm của từ và không biết đọc sao cho đúng, nên không sửa được. L-20261225-02.
+
+- AC14. Nếu khung luyện mở, thì thấy phiên âm của cả từ, kèm cách đọc gần đúng viết theo âm tiết bằng chữ Việt, âm tiết nhấn được làm nổi.
+- AC15. Nếu đọc sai, thì khung chỉ nêu một lỗi, là lỗi đầu tiên trong từ: ở âm tiết nào, và đặt lưỡi, môi, hơi ra sao, bằng tiếng Việt, hiểu được mà không cần biết ký hiệu. Sửa xong lỗi đó mới nêu lỗi tiếp theo.
+- AC16. Nếu bấm "Nghe chậm", thì nghe được giọng mẫu chậm của từ đó.
+- AC17. Nếu đọc /p t k/ sau /s/, hoặc /i/ trước "r", theo cách người bản xứ vẫn đọc, thì không bị báo sai; và AC11 vẫn đạt.
+
+KNOWN: espeak ghi "experience" là `ɛkspˈiəɹɪəns`. INFERRED, chưa đo: hai dòng "/b/ thay /p/" và "/ɪ/ thay /i/" nhiều khả năng là báo nhầm. Sau /s/, người bản xứ đọc /p/ không bật hơi nên gần /b/; và trước "r" họ đọc /ɪ/ hay /i/ đều được. `wrong_sounds` mới miễn trường hợp cần /ɪ/ trước r, chưa miễn chiều ngược lại.
+
+Kế hoạch:
+1. `pronunciation.py`: miễn hai trường hợp ở AC17; `drill` trả thêm phiên âm và âm tiết của từng từ. Đo lại `measure_drill.py people`, thêm từ có "sp", "st", "sk".
+2. Bảng khoảng 40 âm tiếng Anh: cách viết gần đúng bằng chữ Việt, cách đặt miệng; các cặp hay nhầm có câu chỉ riêng. Bảng cố định, không nhờ LLM.
+3. `speech_worker.py`, `server.js`: giọng mẫu chậm.
+4. `public/index.html`: hiện AC14–AC16.
+
+Giới hạn: chữ Việt chỉ gần đúng (tiếng Việt không có "th", "sh" cuối từ), nên luôn đi kèm giọng mẫu và cách đặt miệng.
