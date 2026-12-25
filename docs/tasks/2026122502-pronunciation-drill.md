@@ -1,7 +1,8 @@
 # Luyện phát âm một từ hoặc cụm từ đến khi đúng
 
 - **Mã task:** 2026122502
-- **Status:** PLANNED
+- **Status:** BLOCKED (bước 1 chưa đạt AC11, xem § 6 và § 8)
+- **Duyệt:** Architect, 2026-12-25 ("Duyệt, làm bước 1"): kế hoạch được duyệt; lượt này chỉ làm bước 1.
 - **Risk:** MEDIUM — thêm API mới, thêm một chế độ dùng chung micro với hội thoại; revert được.
 - **Class:** SOFT
 - **AI-OS:** 1.4.0
@@ -66,3 +67,35 @@ Dễ hỏng nhất: vòng bật/tắt micro, nói chen và nghe lại. `/api/tal
 **Ngoài phạm vi:** danh sách từ hay sai để ôn lại ngày sau.
 
 **Kiểm chứng:** bước 1 chạy script đo (AC11). AC1–AC10 chạy app thật với micro giả phát WAV, như 2026122501, kèm kiểm lại nói chen và nghe lại. AC12 cần người học đọc.
+
+## 6. Triển khai (chỉ bước 1)
+
+- `pronunciation.py`: `PronunciationChecker.drill(path, text)`, so điểm âm đúng với các âm hay nhầm; có bước nhận ra khi người đọc nói nội dung khác. Chưa nơi nào gọi. `check()` dùng trong hội thoại cho kết quả như cũ (31/31 bản ghi).
+- `measure_drill.py` (mới): tạo mẫu giọng máy và đo AC11.
+
+Lệch so với kế hoạch:
+- Từ trong cụm được chấm hai lần, cả cụm và cắt riêng, vì trong cụm model tự ghi theo ngữ cảnh (/paɪv/ thành /faɪv/).
+- Thêm mẫu đảo âm, mất âm và ngắt giữa từ, theo một ca đọc "practice" thật.
+- Bỏ khỏi mẫu những thay đổi không phải lỗi: p→b cuối từ, r→l sau nguyên âm, ɪ→iː trước r, t/d mất trước phụ âm.
+
+Kết quả bộ `final` (từ và giọng không dùng để chỉnh), `python measure_drill.py <thư mục> final`:
+
+| | Báo nhầm khi đọc đúng | Bắt đúng âm sai |
+|---|---|---|
+| Mức AC11 | ≤ 5% | ≥ 80% |
+| Cách cũ, từ đơn | 59/140 (42%) | 214/359 (60%) |
+| Cách mới, từ đơn | 50/140 (36%) | 281/359 (78%) |
+| Cách cũ, cụm từ | 14/80 (18%) | 71/216 (33%) |
+| Cách mới, cụm từ | 11/80 (14%) | 178/216 (82%) |
+
+**AC11 không đạt.** Trên hai bộ dùng để chỉnh, báo nhầm chỉ 3–4%; con số đó không giữ được với từ và giọng mới. Mẫu "practice" đảo âm: bị báo 4/4; "practice" đúng nhưng ngắt giữa từ: bị báo nhầm 3/4. Đọc nội dung khác mà lọt: 5/220.
+
+Nguyên nhân: với một từ ngắn đứng riêng, model ghi âm bậy ("cash" thành `kɑsong`) dù bản ghi là đọc đúng. Chưa biết bao nhiêu phần là do chính giọng máy đọc từ đơn không rõ: chưa có ai nghe lại các mẫu.
+
+Đã thử, chưa đưa vào code: ghép một câu tiếng Anh cố định trước từ. Đo trên từ đơn của bộ `test` và `final`: báo nhầm 20,5% còn 15,7%, bắt lỗi 82,9% lên 89,0%.
+
+Gate: dự án không có build hay test (`pnpm test` là placeholder), nên không chạy gate nào.
+
+## 8. Cần Architect quyết định
+
+- D1. Đo lại bằng giọng người thật (người học đọc khoảng 20 từ, mỗi từ đúng và sai) trước khi quyết định đi tiếp, hay đổi cách làm.
