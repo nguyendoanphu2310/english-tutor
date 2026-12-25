@@ -71,13 +71,25 @@ def speak(text, path, voice, lang):
     sf.write(path, samples, sample_rate)
 
 
-def pronounce(path, text):
+def pronunciation():
     if pronunciation_checker is None:
         raise RuntimeError("pronunciation model not loaded")
-    return pronunciation_checker.check(path, text)
+    return pronunciation_checker
 
 
-COMMANDS = {"transcribe": transcribe, "speak": speak, "pronounce": pronounce}
+def pronounce(path, text):
+    return pronunciation().check(path, text)
+
+
+def drill(path, text):
+    return pronunciation().drill(path, text)
+
+
+def can_drill():
+    return pronunciation_checker is not None
+
+
+COMMANDS = {"transcribe": transcribe, "speak": speak, "pronounce": pronounce, "drill": drill, "can_drill": can_drill}
 
 for line in sys.stdin:
     request = json.loads(line)

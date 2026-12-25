@@ -37,6 +37,21 @@ Browser
     buttons are locked from speech start until the reply has been played
 ```
 
+Drill, English only: practising a word or phrase until it is right twice in a row. It opens from the
+"Luyện" button beside a mispronounced word, from the word box, or by itself after the reply when the
+"Luyện từ sai" switch is on. While it is open, speech goes here instead of `/api/talk`, never to the
+LLM or `turns`, and MicVAD accepts shorter speech and a shorter pause.
+
+```text
+POST /api/drill/sample {text, language}  → speech_worker.py `can_drill`, `speak` → {text, audioUrl}
+POST /api/drill/check  multipart: audio, text, language → speech_worker.py `drill` (pronunciation.py:
+     right sound vs the ones it is confused with, scored after the fixed clip drill_lead_in.wav)
+                                         → {matched, words: [{word, sounds: [{expected, heard}]}]}
+```
+
+The checker is wrong on about 1 right word in 10 (`python measure_drill.py people`), so a drill can
+always be skipped.
+
 `speech_worker.py` is one long-lived child of the server (JSON lines over stdin/stdout, one request
 at a time). It is restarted by the next request if it dies, and exits when the server does.
 

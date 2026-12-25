@@ -1,4 +1,10 @@
-"""Measures the drill checker (pronunciation.py) on synthetic speech: python measure_drill.py <cache dir> <dev|test|final>
+"""Measures the drill checker (pronunciation.py).
+
+    python measure_drill.py people                        real voices, the result that counts (AC11)
+    python measure_drill.py <cache dir> <dev|test|final>  synthetic speech
+
+"people" needs two git-ignored folders: recordings/native (native speakers from Lingua Libre, listed in
+list.json: what they say is right by definition) and recordings/drill (the learner, record_voice.py).
 
 Kokoro reads every word and phrase correctly, then with one deliberate mistake typical of Vietnamese
 speakers. The margins were tuned on "dev" and "test"; "final" has other words and voices and gives
@@ -6,10 +12,13 @@ the reported result. After tuning on "final", add a new set: a result on tuned d
 A synthetic voice is no substitute for real recordings: it is clean, and its mistakes are clear-cut.
 """
 import collections
+import hashlib
+import json
 import os
 import random
 import re
 import sys
+import tempfile
 
 import numpy as np
 import soundfile as sf
@@ -20,6 +29,7 @@ SILENCE_S = 0.5
 SPECIAL_WORD = -1  # word index of a SPECIAL sample, reported apart from the rest
 NOISE = 0.0005
 MISTAKES_PER_TEXT = 3
+NATIVE_DIR = os.path.join("recordings", "native")
 
 TEXTS = {
     "dev": (
@@ -151,13 +161,7 @@ def report(samples, drill):
     special = collections.defaultdict(collections.Counter)
     for path, text, mistake, wrong_word in samples:
         kind = "phrase" if " " in text else "word"
-        result = drill(path, text)
-        found = [
-            (index, sound["expected"], sound["heard"])
-            for index, word in enumerate(result["words"]) for sound in word["sounds"] if sound["heard"] is not None
-        ]
-        if not result["matched"]:
-            found.append((None, "not matched", ""))
+        found = flagged_sounds(drill(path, text))
         if wrong_word == SPECIAL_WORD:
             special[text, mistake or "paused, right"].update(total=1, flagged=int(bool(found)))
             continue
@@ -182,13 +186,64 @@ def report(samples, drill):
     print("false alarms:", dict(false_alarms.most_common()))
 
 
+def flagged_sounds(result):
+    """[(word index, expected, heard)]; one entry with no sound when something else was heard."""
+    if not result["matched"]:
+        return [(None, "not matched", "")]
+    return [
+        (index, sound["expected"], sound["heard"])
+        for index, word in enumerate(result["words"]) for sound in word["sounds"] if sound["heard"] is not None
+    ]
+
+
+def report_people(drill):
+    from faster_whisper.audio import decode_audio
+    from record_voice import READINGS, TEXTS as LEARNER_TEXTS, recording_path
+
+    with open(os.path.join(NATIVE_DIR, "list.json"), encoding="utf-8") as file:
+        natives = [recording for recording in json.load(file) if recording["native"]]
+    alarms = collections.defaultdict(list)
+    total = 0
+    with tempfile.TemporaryDirectory() as folder:
+        for recording in natives:
+            word, speaker = recording["word"], recording["speaker"]
+            path = os.path.join(NATIVE_DIR, f"{word}-{hashlib.md5(speaker.encode()).hexdigest()[:8]}.wav")
+            compound = re.search(r"-([a-z]\w*)?$", speaker)  # "eighty-three" is listed under "three"
+            if compound or not os.path.exists(path):
+                continue
+            audio = np.pad(decode_audio(path), int(0.3 * SAMPLE_RATE))
+            copy = os.path.join(folder, "copy.wav")
+            sf.write(copy, audio / max(np.abs(audio).max(), 1e-6) * 0.9, SAMPLE_RATE)
+            total += 1
+            found = flagged_sounds(drill(copy, word))
+            if found:
+                alarms[speaker].append((word, found))
+    count = sum(map(len, alarms.values()))
+    print(f"native speakers, false alarms {count}/{total} ({count / total:.0%}), by {len(alarms)} speaker(s)")
+    for found in alarms.values():
+        print("   ", found)
+
+    for reading in READINGS:
+        flagged, exact = [], 0
+        for index, (text, _, sound, heard, word) in enumerate(LEARNER_TEXTS):
+            found = flagged_sounds(drill(recording_path(index, reading), text))
+            exact += any((i, expected) == (word, sound) for i, expected, _ in found)
+            if found:
+                flagged.append((text, found))
+        print(f"learner, trying to be {reading}: flagged {len(flagged)}/{len(LEARNER_TEXTS)}, exact sound {exact}")
+        print("   ", flagged)
+
+
 if __name__ == "__main__":
     from pronunciation import PronunciationChecker
 
     sys.stdout.reconfigure(encoding="utf-8")
-    cache_dir, split_name = sys.argv[1:]
     voice_model = Kokoro("kokoro-v1.0.onnx", "voices-v1.0.bin")
     checker = PronunciationChecker(voice_model.tokenizer.phonemize)
+    if sys.argv[1:] == ["people"]:
+        report_people(checker.drill)
+        sys.exit()
+    cache_dir, split_name = sys.argv[1:]
     recordings = make_samples(voice_model, cache_dir, split_name)
     report(recordings, checker.drill)
     report_other_text(recordings, checker.drill)

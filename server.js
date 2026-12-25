@@ -7,6 +7,7 @@ const path = require('path');
 
 const app = express();
 const upload = multer({ dest: 'uploads/' });
+const drillUpload = multer({ dest: 'uploads/', limits: { fileSize: 1_000_000 } }); // 30 s of audio
 app.use(express.static('public'));
 app.use(express.json());
 
@@ -29,6 +30,9 @@ const MAX_TURNS = 12;
 const TURNS_KEPT_WHEN_FULL = 5;
 const TTS_FILE_LIFETIME_MS = 60000;
 const MAX_PRONUNCIATION_MISTAKES = 3;
+const DRILL_LANGUAGE = 'en';
+const MAX_DRILL_WORDS = 6;
+const MAX_DRILL_LENGTH = 60;
 
 function buildSystemPrompt(lang) {
     const { name } = LANGUAGES[lang];
@@ -174,7 +178,7 @@ async function createReplyAudio(reply, lang) {
 }
 
 app.get('/api/languages', (req, res) => {
-    res.json(Object.entries(LANGUAGES).map(([code, { label }]) => ({ code, label })));
+    res.json(Object.entries(LANGUAGES).map(([code, { label }]) => ({ code, label, canDrill: code === DRILL_LANGUAGE })));
 });
 
 // A turn is either spoken (audio) or typed (text). Responds with one JSON event per line: heard,
@@ -275,6 +279,54 @@ app.post('/api/talk', upload.single('audio'), async (req, res) => {
         finishTurn();
         if (req.file) fs.rmSync(req.file.path, { force: true });
         res.end();
+    }
+});
+
+// The words to practise without punctuation, or null when they are not 1 to 6 English words.
+function drillText(input) {
+    if (typeof input !== 'string' || input.length > MAX_DRILL_LENGTH) return null;
+    if (/[^\p{P}\p{Z}A-Za-z0-9]/u.test(input)) return null; // e.g. Vietnamese letters
+    const words = input.match(/[A-Za-z0-9][A-Za-z0-9'’]*/g) || [];
+    return words.length > 0 && words.length <= MAX_DRILL_WORDS ? words.join(' ') : null;
+}
+
+// Answers the request itself when it is not one a drill can serve, and returns null.
+function acceptDrill(req, res) {
+    const { text: input, language } = req.body || {};
+    const text = drillText(input);
+    if (language !== DRILL_LANGUAGE) res.status(400).json({ error: 'Chỉ luyện phát âm được tiếng Anh.' });
+    else if (!text) res.status(400).json({ error: `Hãy nhập từ 1 đến ${MAX_DRILL_WORDS} từ tiếng Anh.` });
+    else return text;
+    return null;
+}
+
+// How the words should sound. Also the way into a drill, so it refuses when nothing can be checked.
+app.post('/api/drill/sample', async (req, res) => {
+    const text = acceptDrill(req, res);
+    if (!text) return;
+    try {
+        if (!await callSpeechWorker('can_drill', {})) {
+            return res.status(503).json({ error: 'Chưa cài model chấm phát âm nên không luyện được.' });
+        }
+        res.json({ text, audioUrl: await createReplyAudio(text, DRILL_LANGUAGE) });
+    } catch (error) {
+        console.error('Drill sample failed:', error);
+        res.status(500).json({ error: 'Không tạo được giọng mẫu.' });
+    }
+});
+
+// One reading of the words: { matched, words } as pronunciation.py returns it. Never reaches the LLM.
+app.post('/api/drill/check', drillUpload.single('audio'), async (req, res) => {
+    try {
+        const text = acceptDrill(req, res);
+        if (!text) return;
+        if (!req.file) return res.status(400).json({ error: 'Thiếu bản ghi âm.' });
+        res.json(await callSpeechWorker('drill', { path: path.resolve(req.file.path), text }));
+    } catch (error) {
+        console.error('Drill check failed:', error);
+        res.status(500).json({ error: 'Không chấm được lần đọc này.' });
+    } finally {
+        if (req.file) fs.rmSync(req.file.path, { force: true });
     }
 });
 

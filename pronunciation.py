@@ -15,6 +15,7 @@ import soundfile as sf
 
 MODEL_DIR = "models/wav2vec2-espeak"
 SAMPLE_RATE = 16000
+LEAD_IN_PATH = "drill_lead_in.wav"
 BLANK_ID = 0  # <pad>, written between sounds
 FRAME_SAMPLES = 320
 FIRST_PHONEME_ID = 4  # below are <pad>, <s>, </s>, <unk>
@@ -34,7 +35,7 @@ GAP_COST = 0.7
 
 # Drills: the words are known, so ask which fits the recording better, the right sound or the ones
 # it is usually confused with. Both tables are for Vietnamese speakers of English.
-# Not in use yet: on new voices too many right words are reported (docs/tasks/2026122502).
+# About 1 right word in 10 is still reported (docs/tasks/2026122502), so a drill must be skippable.
 CONFUSED_WITH = {
     "θ": "t s", "ð": "d z", "v": "b w j", "ʃ": "s", "tʃ": "ʃ t", "dʒ": "z ʒ", "f": "p", "ɹ": "l z", "l": "n",
     "p": "b", "ɪ": "i", "i": "ɪ", "æ": "ɛ", "ʊ": "u",
@@ -53,6 +54,7 @@ MAX_MISFIT = 5.2  # per sound, against the best the model can write down; above 
 CUT_FRAMES = 3  # kept around a word cut out of a phrase
 CUT_SILENCE_SAMPLES = 8000
 MIN_SAMPLES = 3200
+SILENCE_LEVEL = 0.002
 LIKELY_MARGIN = 0.0
 DROPPED_MARGIN = 2.0  # a last sound left out
 OTHER_MARGIN = 6.5
@@ -203,6 +205,11 @@ def ctc_scores(candidates, blank):
     return [np.logaddexp(in_blank[c, len(k)], in_sound[c, len(k) - 1]) for c, k in enumerate(candidates)]
 
 
+def loudness(samples):
+    voiced = samples[np.abs(samples) > SILENCE_LEVEL]
+    return float(np.sqrt((voiced ** 2).mean())) if len(voiced) else SILENCE_LEVEL
+
+
 class PronunciationChecker:
     def __init__(self, phonemize):
         self.phonemize = phonemize
@@ -213,6 +220,10 @@ class PronunciationChecker:
         for index, phoneme in self.phoneme_by_id.items():
             if index >= FIRST_PHONEME_ID:
                 self.ids_by_sound.setdefault("".join(to_sounds(phoneme)), []).append(index)
+        # "Now say this word for me." The model hears a lone word better after a whole sentence. One
+        # fixed clip, because Kokoro never says a text twice the same way and the results would vary.
+        lead_in = self.load(LEAD_IN_PATH)
+        self.lead_in = lead_in[:len(lead_in) // FRAME_SAMPLES * FRAME_SAMPLES]
 
     def load(self, path):
         samples, sample_rate = sf.read(path, dtype="float32")
@@ -251,7 +262,9 @@ class PronunciationChecker:
         return np.logaddexp.reduce(log_probs[:, ids], axis=1)
 
     def log_probs(self, samples):
-        scores = self.frame_scores(samples)
+        """Log-probabilities per frame of the samples, scored right after the lead-in sentence."""
+        level = loudness(samples) / loudness(self.lead_in)
+        scores = self.frame_scores(np.concatenate([self.lead_in * level, samples]))[len(self.lead_in) // FRAME_SAMPLES:]
         return scores - np.logaddexp.reduce(scores, axis=1, keepdims=True)
 
     def target(self, log_probs, sounds):

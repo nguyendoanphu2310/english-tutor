@@ -153,6 +153,85 @@
             font-size: 0.9em;
             color: #cbd5e1;
         }
+
+        .drill-form {
+            display: flex;
+            gap: 8px;
+            margin-bottom: 16px;
+        }
+
+        .drill-form input {
+            flex: 1;
+            min-width: 0;
+            padding: 10px;
+            font-size: 16px;
+            border-radius: 10px;
+            background: #1e293b;
+            color: #f8fafc;
+            border: 1px solid #334155;
+        }
+
+        .drill-form button {
+            width: auto;
+            margin: 0;
+            padding: 10px 14px;
+        }
+
+        .pronunciation .practice {
+            width: auto;
+            margin: 0 0 0 8px;
+            padding: 2px 10px;
+            font-size: 13px;
+        }
+
+        .practice:disabled,
+        .drill .replay:disabled {
+            opacity: 0.4;
+            cursor: default;
+        }
+
+        .drill {
+            margin-top: 14px;
+            padding: 16px;
+            border-radius: 12px;
+            border: 2px solid #38bdf8;
+            background: #1e293b;
+            line-height: 1.5;
+        }
+
+        .drill-text {
+            font-size: 28px;
+            font-weight: bold;
+        }
+
+        .drill-actions {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-top: 12px;
+        }
+
+        .drill-actions button {
+            width: auto;
+            margin: 0;
+            padding: 8px 14px;
+            background: #334155;
+            color: #f8fafc;
+        }
+
+        #drillResult {
+            margin-top: 12px;
+        }
+
+        /* The panel is at the end of the chat, far from the status line. */
+        body.drilling .status {
+            position: sticky;
+            top: 0;
+        }
+
+        [hidden] {
+            display: none !important;
+        }
     </style>
 </head>
 
@@ -164,9 +243,28 @@
         <input type="checkbox" id="bargeIn" />
         Cho ngắt lời khi AI đang nói (tắt nếu dùng loa ngoài)
     </label>
+    <div id="drillControls" hidden>
+        <label class="barge-in">
+            <input type="checkbox" id="autoDrill" />
+            Luyện từ sai: tự dừng lại luyện khi anh đọc sai một từ
+        </label>
+        <form id="drillForm" class="drill-form">
+            <input id="drillInput" autocomplete="off" maxlength="60" aria-label="Từ hoặc cụm từ muốn luyện" placeholder="Luyện từ hoặc cụm từ (tối đa 6 từ)" />
+            <button class="practice">Luyện</button>
+        </form>
+    </div>
     <button id="startBtn">Bắt đầu cuộc gọi luyện nói</button>
     <div id="status" class="status">Bấm nút trên để bật micro</div>
     <div id="chat" class="chat-box"></div>
+    <section id="drill" class="drill" aria-label="Luyện phát âm" hidden>
+        <div id="drillText" class="drill-text"></div>
+        <div class="drill-actions">
+            <button type="button" id="drillSample" class="replay">▶ Nghe mẫu</button>
+            <button type="button" id="drillReading" class="replay">▶ Nghe giọng anh</button>
+            <button type="button" id="drillSkip">Bỏ qua</button>
+        </div>
+        <div id="drillResult" role="status"></div>
+    </section>
     <form id="composer" class="composer">
         <input id="message" autocomplete="off" aria-label="Tin nhắn" placeholder="Bí từ? Gõ tiếng Việt hoặc ngôn ngữ đang học" />
         <button>Gửi</button>
@@ -180,6 +278,7 @@
         const languageEl = document.getElementById('language');
         const LANGUAGE_KEY = 'practiceLanguage';
         let myvad;
+        let drillLanguages = [];
 
         function languageLabel() {
             return languageEl.options[languageEl.selectedIndex]?.text || '';
@@ -190,10 +289,14 @@
             for (const { code, label } of languages) {
                 languageEl.add(new Option(label, code));
             }
+            drillLanguages = languages.filter(l => l.canDrill).map(l => l.code);
             const saved = localStorage.getItem(LANGUAGE_KEY);
             if (saved && languages.some(l => l.code === saved)) languageEl.value = saved;
+            showDrillControls();
         }
         languageEl.onchange = () => {
+            closeDrill();
+            showDrillControls();
             stopReplay();
             interrupt();
             pendingSegments = [];
@@ -237,10 +340,14 @@
             line.textContent = text;
             bubble.appendChild(line);
             window.scrollTo(0, document.body.scrollHeight);
+            return line;
         }
 
         // A pause shorter than this does not end the turn (library default 1400 ms).
         const REDEMPTION_MS = 2000;
+        const TALK_VAD = { redemptionMs: REDEMPTION_MS, minSpeechMs: 400, preSpeechPadMs: 800 };
+        // One short word: "ship" is under 400 ms, and there is no sentence to wait for.
+        const DRILL_VAD = { redemptionMs: 800, minSpeechMs: 150, preSpeechPadMs: 800 };
         const MERGE_GAP_SAMPLES = 16000 * 0.3;
         const BARGE_IN_KEY = 'bargeInWhileSpeaking';
         const bargeInEl = document.getElementById('bargeIn');
@@ -253,19 +360,25 @@
         let current = null;         // { typed, controller, bubbles, micPaused } of the latest attempt
 
         function listening(text) {
-            const prompt = myvad ? 'Đang nghe... Tới lượt anh!' : 'Gõ tin nhắn, hoặc bấm nút trên để bật micro';
+            const prompt = drill
+                ? (myvad ? `Đang nghe... Anh đọc: ${drill.text}` : 'Bấm nút trên để bật micro rồi đọc')
+                : (myvad ? 'Đang nghe... Tới lượt anh!' : 'Gõ tin nhắn, hoặc bấm nút trên để bật micro');
             statusEl.textContent = text || prompt;
             statusEl.className = myvad ? 'status listening' : 'status';
         }
 
         let userSpeaking = false;   // from the first speech frame until the VAD ends or drops the segment
+        let speechDrill = null;     // the drill, or none, that speech belongs to
         let micStarting = false;
         let micQueue = Promise.resolve();
 
         // MicVAD.start() and pause() corrupt each other when they overlap, so they run one at a time.
         function setMic(on) {
             micQueue = micQueue.then(async () => {
-                if (on) return myvad.start();
+                if (on) {
+                    myvad.setOptions(drill ? DRILL_VAD : TALK_VAD);
+                    return myvad.start();
+                }
                 await myvad.pause();
                 userSpeaking = false; // pausing drops the speech in progress, so no end event follows
                 refreshReplayButtons();
@@ -275,17 +388,18 @@
         const REPLAY_LABEL = '▶ Nghe lại';
         const STOP_LABEL = '■ Dừng';
         const replayPlayer = new Audio(); // not `player`, whose onended ends the live turn
-        let replaying = null;       // { button, url } of the recording being played
+        let replaying = null;       // { button, label, url } of the recording being played
         let replayPausedMic = false;
 
         // Playing a recording turns the mic off, which would lose a turn that is still open.
         function replayLocked() {
-            return Boolean(current) || pendingSegments.length > 0 || userSpeaking || micStarting;
+            return Boolean(current) || pendingSegments.length > 0 || userSpeaking || micStarting
+                || Boolean(drill?.loading || drill?.checking);
         }
 
         function refreshReplayButtons() {
             const locked = replayLocked();
-            chatEl.querySelectorAll('.replay').forEach(button => { button.disabled = locked; });
+            document.querySelectorAll('.replay, .practice').forEach(button => { button.disabled = locked; });
         }
 
         // The recording lives as long as its bubble: in page memory only.
@@ -315,7 +429,7 @@
             if (replayLocked()) return;
             if (replaying) {
                 // Straight from one recording to another: the mic stays off.
-                replaying.button.textContent = REPLAY_LABEL;
+                replaying.button.textContent = replaying.label;
                 URL.revokeObjectURL(replaying.url);
             } else if (myvad) {
                 replayPausedMic = true;
@@ -323,7 +437,7 @@
                 statusEl.textContent = 'Đang nghe lại, micro tạm tắt';
                 statusEl.className = 'status';
             }
-            const attempt = { button, url: URL.createObjectURL(recording) };
+            const attempt = { button, label: button.textContent, url: URL.createObjectURL(recording) };
             replaying = attempt;
             button.textContent = STOP_LABEL;
             replayPlayer.src = attempt.url;
@@ -333,7 +447,7 @@
 
         function stopReplay() {
             if (!replaying) return;
-            replaying.button.textContent = REPLAY_LABEL;
+            replaying.button.textContent = replaying.label;
             replayPlayer.pause();
             // Let go of the file before revoking its URL, or a load still in progress fails.
             replayPlayer.removeAttribute('src');
@@ -347,6 +461,162 @@
         }
         replayPlayer.onended = stopReplay;
         replayPlayer.onerror = stopReplay;
+
+        // Practising words said wrong: hear them, read them back, until right twice in a row. The mic is
+        // shared with the conversation, and what is read here never reaches it.
+        const RIGHT_READINGS_TO_PASS = 2;
+        const WRONG_READINGS_BEFORE_HINT = 3;
+        const AUTO_DRILL_KEY = 'drillMispronouncedWords';
+        const autoDrillEl = document.getElementById('autoDrill');
+        const drillEl = document.getElementById('drill');
+        const drillSampleEl = document.getElementById('drillSample');
+        const drillReadingEl = document.getElementById('drillReading');
+        const drillResultEl = document.getElementById('drillResult');
+        let drill = null;           // { text, loading, checking, streak, wrong, sample, reading }
+
+        autoDrillEl.checked = localStorage.getItem(AUTO_DRILL_KEY) === '1';
+        autoDrillEl.onchange = () => {
+            localStorage.setItem(AUTO_DRILL_KEY, autoDrillEl.checked ? '1' : '0');
+            if (!autoDrillEl.checked) closeDrill();
+        };
+        drillSampleEl.onclick = () => toggleReplay(drillSampleEl, drill.sample);
+        drillReadingEl.onclick = () => toggleReplay(drillReadingEl, drill.reading);
+        document.getElementById('drillSkip').onclick = () => closeDrill();
+        document.getElementById('drillForm').onsubmit = (event) => {
+            event.preventDefault();
+            const text = document.getElementById('drillInput').value.trim();
+            if (text) openDrill(text);
+        };
+
+        function canDrill() {
+            return drillLanguages.includes(languageEl.value);
+        }
+
+        function showDrillControls() {
+            document.getElementById('drillControls').hidden = !canDrill();
+        }
+
+        async function drillRequest(url, options) {
+            const res = await fetch(url, { method: 'POST', ...options });
+            const result = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(result.error || 'Server không xử lý được.');
+            return result;
+        }
+
+        function drillError(e) {
+            console.error(e);
+            return e instanceof TypeError ? 'Lỗi kết nối server!' : e.message;
+        }
+
+        async function openDrill(text) {
+            if (replayLocked()) return;
+            stopReplay();
+            const session = { text, loading: true, checking: false, streak: 0, wrong: 0, sample: null, reading: null };
+            drill = session;
+            if (myvad) setMic(false);
+            refreshReplayButtons();
+            statusEl.textContent = 'Đang chuẩn bị giọng mẫu...';
+            statusEl.className = 'status thinking';
+            try {
+                const sample = await drillRequest('/api/drill/sample', {
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ text, language: languageEl.value })
+                });
+                const audio = await fetch(sample.audioUrl);
+                if (!audio.ok) throw new Error('Không tải được giọng mẫu.');
+                session.sample = await audio.blob();
+                session.text = sample.text;
+            } catch (e) {
+                if (drill === session) closeDrill(drillError(e));
+                return;
+            }
+            if (drill !== session) return;
+            session.loading = false;
+            document.getElementById('drillText').textContent = session.text;
+            drillReadingEl.hidden = true;
+            showDrillResult(['Nghe mẫu rồi đọc lại.']);
+            drillEl.hidden = false;
+            document.body.classList.add('drilling');
+            window.scrollTo(0, document.body.scrollHeight);
+            listening();
+            refreshReplayButtons();
+            toggleReplay(drillSampleEl, session.sample);
+            if (myvad && !replaying) setMic(true);
+        }
+
+        function closeDrill(message) {
+            if (!drill) return;
+            drill = null;
+            drillEl.hidden = true;
+            document.body.classList.remove('drilling');
+            stopReplay();
+            if (myvad) {
+                setMic(false); // drops a reading in progress, so it is not taken for conversation
+                setMic(true);
+            }
+            listening(message);
+            refreshReplayButtons();
+        }
+
+        // Once the reply has been played and the mistakes are known, whichever comes last.
+        function drillAfter(turn) {
+            if (!turn.played || !turn.mispronounced || !autoDrillEl.checked || !canDrill()) return;
+            if (!drill && !replaying) openDrill(turn.mispronounced);
+        }
+
+        function showDrillResult(lines) {
+            drillResultEl.replaceChildren();
+            lines.forEach(line => addLine(drillResultEl, line));
+        }
+
+        async function checkReading(audio) {
+            const session = drill;
+            if (session.loading || session.checking) return;
+            session.checking = true;
+            session.reading = float32ToWav(audio);
+            drillReadingEl.hidden = false;
+            refreshReplayButtons();
+            statusEl.textContent = 'Đang chấm...';
+            statusEl.className = 'status thinking';
+            const formData = new FormData();
+            formData.append('text', session.text);
+            formData.append('language', languageEl.value);
+            formData.append('audio', session.reading, 'reading.wav');
+            let lines;
+            try {
+                const result = await drillRequest('/api/drill/check', { body: formData });
+                if (drill !== session) return;
+                lines = judgeReading(session, result);
+            } catch (e) {
+                if (drill !== session) return;
+                lines = [drillError(e)];
+            }
+            session.checking = false;
+            if (session.streak >= RIGHT_READINGS_TO_PASS) {
+                return closeDrill(`Đạt! Anh đọc đúng "${session.text}" ${RIGHT_READINGS_TO_PASS} lần liền. Nói chuyện tiếp nhé.`);
+            }
+            showDrillResult(lines);
+            listening();
+            refreshReplayButtons();
+        }
+
+        // Counts the reading and returns what to tell the user about it.
+        function judgeReading(session, { matched, words }) {
+            const problems = words.flatMap(({ word, sounds }) => sounds
+                .filter(({ heard }) => heard !== null)
+                .map(({ expected, heard }) => `✗ ${word}: ${heard ? `nghe như /${heard}/, cần /${expected}/` : `thiếu âm /${expected}/`}`));
+            if (matched && problems.length === 0) {
+                session.streak++;
+                return ['✓ Đúng rồi. Đọc thêm một lần nữa cho chắc.'];
+            }
+            session.streak = 0;
+            session.wrong++;
+            const lines = matched ? [...problems, 'Nghe mẫu rồi đọc lại.'] : [`Máy không nghe ra "${session.text}". Đọc lại rõ hơn nhé.`];
+            if (session.wrong >= WRONG_READINGS_BEFORE_HINT) {
+                lines.push(`Đã ${session.wrong} lần chưa đạt. Máy cũng có thể chấm nhầm từ này: nếu nghe đã giống mẫu, anh bấm "Bỏ qua".`);
+            }
+            return lines;
+        }
 
         // Stop whatever the AI is doing for the current turn; the user is still talking.
         function interrupt() {
@@ -420,6 +690,7 @@
             const text = messageEl.value.trim();
             if (!text) return;
             messageEl.value = '';
+            closeDrill();
             setAside();
             const formData = new FormData();
             formData.append('text', text);
@@ -428,7 +699,7 @@
 
         async function sendTurn(formData, typed, recording) {
             stopReplay();
-            const turn = { typed, controller: new AbortController(), bubbles: [], micPaused: false };
+            const turn = { typed, controller: new AbortController(), bubbles: [], micPaused: false, played: false, mispronounced: null };
             current = turn;
             refreshReplayButtons();
             formData.append('language', languageEl.value);
@@ -457,6 +728,8 @@
                         if (event.correction) addLine(aiBubble, `💡 ${event.correction}`, 'correction');
                     } else if (event.type === 'pronunciation') {
                         showPronunciation(userBubble, event.mistakes);
+                        turn.mispronounced = event.mistakes?.[0]?.word;
+                        drillAfter(turn);
                     } else if (event.type === 'done') {
                         finished = true;
                     } else if (event.type === 'error') {
@@ -477,8 +750,19 @@
             if (!mistakes) return addLine(bubble, '🗣️ Không chấm được phát âm', 'pronunciation');
             for (const { word, expected, heard } of mistakes) {
                 const problem = heard ? `nghe như /${heard}/, cần /${expected}/` : `thiếu âm /${expected}/ ở cuối`;
-                addLine(bubble, `🗣️ ${word}: ${problem}`, 'pronunciation');
+                const line = addLine(bubble, `🗣️ ${word}: ${problem}`, 'pronunciation');
+                if (canDrill()) addPracticeButton(line, word);
             }
+        }
+
+        function addPracticeButton(line, word) {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'practice';
+            button.textContent = 'Luyện';
+            button.disabled = replayLocked();
+            button.onclick = () => openDrill(word);
+            line.appendChild(button);
         }
 
         function playReply(turn, audioUrl) {
@@ -503,11 +787,13 @@
             listening(message);
             if (turn.micPaused) setMic(true);
             refreshReplayButtons();
+            turn.played = true;
+            drillAfter(turn);
         }
 
         document.getElementById('startBtn').onclick = async () => {
             document.getElementById('startBtn').style.display = 'none';
-            listening(`Đang nghe... Hãy nói ${languageLabel()}!`);
+            listening(drill ? 'Đang bật micro...' : `Đang nghe... Hãy nói ${languageLabel()}!`);
             // The mic opens inside MicVAD.new(), so no recording may be playing until it is ready.
             stopReplay();
             micStarting = true;
@@ -516,9 +802,10 @@
             myvad = await vad.MicVAD.new({
                 baseAssetPath: '/libs/',
                 onnxWASMBasePath: '/libs/',
-                redemptionMs: REDEMPTION_MS,
+                ...TALK_VAD,
                 onSpeechStart: () => {
                     userSpeaking = true;
+                    speechDrill = drill;
                     refreshReplayButtons();
                     if (!current) statusEl.textContent = 'Đang thu âm giọng anh...';
                 },
@@ -536,6 +823,8 @@
                 },
                 onSpeechEnd: (audio) => {
                     userSpeaking = false;
+                    if (speechDrill !== drill) return refreshReplayButtons(); // begun before a drill opened or closed
+                    if (drill) return checkReading(audio);
                     userSpeaks();
                     pendingSegments.push(audio);
                     sendSpeech();
@@ -545,6 +834,7 @@
                 refreshReplayButtons();
             });
             setMic(true);
+            if (drill) listening();
         };
     </script>
 </body>

@@ -1,8 +1,8 @@
 # Luyện phát âm một từ hoặc cụm từ đến khi đúng
 
 - **Mã task:** 2026122502
-- **Status:** BLOCKED (bước 1 chưa đạt AC11, xem § 6 và § 8)
-- **Duyệt:** Architect, 2026-12-25 ("Duyệt, làm bước 1"): kế hoạch được duyệt; lượt này chỉ làm bước 1.
+- **Status:** IMPLEMENTED
+- **Duyệt:** Architect, 2026-12-25 ("Duyệt, làm bước 1"): kế hoạch được duyệt; lượt này chỉ làm bước 1. Architect, 2026-12-25 ("Duyệt, làm bước 2–4"): duyệt bước 2–4, cùng AC11 và AC13 mới, bỏ AC12.
 - **Risk:** MEDIUM — thêm API mới, thêm một chế độ dùng chung micro với hội thoại; revert được.
 - **Class:** SOFT
 - **AI-OS:** 1.4.0
@@ -21,8 +21,9 @@ Người học đang sai một từ thì không được để sai tiếp: tách
 - AC8. Nếu đang luyện, thì lần đọc không gửi tới LLM và không vào lịch sử hội thoại.
 - AC9. Nếu đọc từ ngắn như "ship" hay "fan", thì vẫn được chấm, không bị bỏ qua vì quá ngắn.
 - AC10. Nếu chọn ngôn ngữ khác tiếng Anh, hoặc thiếu model âm vị, thì không vào được khung luyện, hội thoại vẫn chạy.
-- AC11. Nếu chạy bộ mẫu giọng máy ở bước 1 (từ đơn và cụm từ), thì đọc đúng bị báo sai không quá 5%, đọc sai có chủ ý được bắt đúng âm ít nhất 80%.
-- AC12. Nếu người học đọc 10 từ hay sai bằng giọng thật, thì họ thấy đa số lời chấm là đúng (người học đánh giá).
+- AC11. Nếu chấm bản ghi người bản xứ và bản ghi người học cố ý đọc sai, thì người bản xứ bị báo sai không quá 12%, và lỗi cố ý được bắt đúng âm ít nhất 80%. (Trước đây: 5% trên giọng máy.)
+- AC12. Đã bỏ: người học không thể tự biết mình đọc đúng hay sai (L-20261225-01).
+- AC13. Nếu đọc 3 lần chưa đạt, thì khung gợi ý bỏ qua, vì máy có thể sai với đúng từ đó.
 
 ## 2. Đã đọc và đã đo
 
@@ -134,3 +135,41 @@ Gate: dự án không có build hay test (`pnpm test` là placeholder), nên kh�
 - Script đo của phần này chưa đưa vào repo.
 
 Đề xuất chờ duyệt: làm bước 2–4 với cách ghép câu; AC11 đổi thành "người bản xứ bị báo sai không quá 12%, bắt đúng ít nhất 80% lỗi cố ý của người học"; AC12 bỏ; đọc 3 lần chưa đạt thì khung gợi ý bỏ qua, vì máy có thể sai với đúng từ đó.
+
+Đã duyệt (Architect, 2026-12-25: "Duyệt, làm bước 2–4").
+
+## 9. Triển khai bước 2–4
+
+- `pronunciation.py`, `drill_lead_in.wav`: ghép một câu ghi sẵn cố định trước đoạn cần chấm. Chỉ dùng cho `drill()`.
+- `measure_drill.py people`: đo AC11 trên giọng người thật.
+- `speech_worker.py`: lệnh `drill`, `can_drill`.
+- `server.js`: `POST /api/drill/sample`, `POST /api/drill/check`; `/api/languages` có thêm `canDrill`.
+- `public/index.html`: công tắc (mặc định tắt), nút "Luyện", ô nhập, khung luyện.
+- `.ai/SYSTEM_MAP.md`: thêm luồng luyện.
+
+Lệch so với kế hoạch: thêm lệnh `can_drill` để không mở khung khi thiếu model (AC10).
+
+Dự án không có build hay test. Đã chạy app thật từ nhánh này trong trình duyệt tích hợp, micro giả phát lại bản ghi của người học; VAD, STT, TTS, máy chấm thật; LLM là server giả vì LLM thật không chạy.
+
+| AC | Kết quả |
+|---|---|
+| AC1 | Đạt: AI nói xong thì khung mở với "Think" |
+| AC2 | Đạt: tắt thì không tự mở, nút "Luyện" mở được; trạng thái còn sau khi tải lại |
+| AC3 | Đạt; "một hai" và 7 từ bị từ chối |
+| AC4 | Đạt: micro tắt khi phát mẫu và khi nghe giọng mình, bật lại khi hết |
+| AC5 | Đạt |
+| AC6 | Đạt: đúng, sai, đúng, đúng thì mới đóng |
+| AC7 | Đạt: "Bỏ qua", tắt công tắc, đổi ngôn ngữ, gõ tin nhắn đều đóng khung |
+| AC8 | Đạt: không có yêu cầu `/api/talk` nào khi đang luyện, kể cả tắt giữa lúc đang nói |
+| AC9 | Đạt với "ship" (0,9 giây cả khoảng lặng) |
+| AC10 | Đạt: tiếng Pháp ẩn phần luyện; thiếu model trả 503 |
+| AC11 | Đạt: từ file 5/50 (10%) và 17/20 (85%); qua micro của app 6/50 (12%, đúng bằng trần) và 17/20 (85%) |
+| AC13 | Đạt |
+
+Kiểm lại: nói chen (gộp câu) và nghe lại vẫn chạy.
+
+Giới hạn:
+- Máy chấm chưa ổn định với lần đọc ở ranh giới: từ file và qua micro, 7/90 bản ghi cho kết luận khác nhau. "ship" của người học (lỗi thật theo dạng sóng) qua micro lại được cho là đúng; "tink" cho "think" bị báo một lần, lần sau được cho qua. Đúng 2 lần liền chỉ giảm bớt rủi ro này.
+- Đã thử cắt im lặng còn 0,1, 0,3, 0,5 giây: không tốt hơn rõ rệt (4–8/50), không đưa vào.
+- Bộ giọng máy `final` với câu ghép: từ đơn báo nhầm 37/140, bắt đúng 301/359; cụm từ 15/80 và 168/216. Từ đơn tốt hơn, cụm từ kém hơn một chút. Chưa có cụm từ của người bản xứ để đối chiếu.
+- Chưa thử bằng micro thật, và chưa chạy cùng LLM thật.
