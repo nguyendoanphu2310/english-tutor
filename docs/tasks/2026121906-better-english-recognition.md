@@ -1,7 +1,8 @@
 # Ghi đúng hơn câu tiếng Anh nói bằng giọng Việt
 
 - **Mã task:** 2026121906
-- **Status:** PLANNED
+- **Status:** IMPLEMENTED
+- **Duyệt:** Architect, 2026-12-25 ("Duyệt, tải đi"): làm task, tải hai model ở D1. Trước khi làm có báo thêm: gợi ý vài từ hay dùng, đo cả tác hại của gợi ý, đo trên đoạn video và 40 bản ghi có sẵn thay cho 10 câu đọc mới.
 - **Risk:** MEDIUM — đổi model nghe và lưu bản ghi giọng nói trên máy khi được bật; revert được.
 - **Class:** SOFT
 - **AI-OS:** 1.4.0
@@ -69,3 +70,43 @@ Người dùng báo: nói đúng mà chữ hiện ra khác xa. Cần phần nghe
 ## 8. Cần anh quyết định
 
 - D1. Cho phép tải [distil-medium.en](https://huggingface.co/Systran/faster-distil-whisper-medium.en) (792 MB) và [large-v3-turbo](https://huggingface.co/deepdml/faster-whisper-large-v3-turbo-ct2) (1622 MB) để so sánh? Bản không được chọn sẽ hỏi anh trước khi xóa.
+
+## 9. Ca mới (2026-12-25)
+
+App ghi "I want to speak with the Miss with you." cho một câu nhiều khả năng là "I want to speak Vietnamese with you" (suy ra, người học chưa xác nhận). Trong đoạn ghi có ngừng khoảng 0,3 giây trước từ này, phần đầu nhỏ, chỉ đuôi "-mese" rõ. `base.en` và `small` cùng sai; có câu ngữ cảnh chứa "Vietnamese" thì cả hai đúng, ngữ cảnh khác thì vẫn sai.
+
+## 10. Triển khai (2026-12-25)
+
+- `speech_worker.py`, `recognition_prompt.py` (mới): câu AI vừa nói và từ gợi ý ("Vietnamese", "Vietnam") làm `initial_prompt`; tiếng Anh dùng `small` thay `base.en`.
+- `server.js`: truyền câu AI vừa nói; `SAVE_RECORDINGS=1`; LLM trả thêm `understood`; góp ý phát âm chạy sau cùng, theo câu AI hiểu.
+- `public/index.html`: dòng "AI hiểu là: …". `pronunciation.py`: `check()` bỏ qua âm tiếng Anh không có (từng hiện "ø").
+- `measure_recognition.py` (mới): so model và gợi ý.
+
+Số từ sai (LLM 35B bật trong lúc đo):
+
+| | Người học, 38 từ | Giọng máy có lỗi âm, 339 từ | Câu sai ngữ pháp, 114 từ | Giây/câu |
+|---|---|---|---|---|
+| `base.en`, không gợi ý (trước đây) | 18 | 49 | 6 | 0,5–0,8 |
+| `base.en` + ngữ cảnh + gợi ý | 16 | 42 | 5 | 0,6–0,8 |
+| `small`, không gợi ý | 15 | 43 | 4 | 2,0 |
+| **`small` + ngữ cảnh + gợi ý (đang dùng)** | **11** | **34** | **6** | **1,9** |
+| `distil-medium.en`, không gợi ý | 10 | không đo đủ | không đo đủ | 4,3 |
+| `large-v3-turbo`, không gợi ý | 10 | không đo đủ | không đo đủ | 8,1 |
+| `large-v3-turbo` + ngữ cảnh + gợi ý | 11 | không đo đủ | không đo đủ | 8,0 |
+
+Từ gợi ý không bị chèn vào câu nào không có nó (`base.en`, `small`; gồm cả 50 bản ghi người bản xứ).
+
+| AC | Kết quả |
+|---|---|
+| AC1 | Đạt: bật thì có WAV và chữ, tắt thì không |
+| AC2 | Đạt với `base.en`, `small`; đổi sang đoạn video và 20 bản ghi "đọc đúng" có sẵn. Hai model lớn dừng giữa chừng vì quá chậm |
+| AC3 | Đạt: 18 → 11 |
+| AC4 | Đạt: 2,5–3,0 giây từ lúc gửi tới lúc có chữ |
+| AC5 | Đạt: 6 → 6, `small` vẫn tự thêm "s" ở "three year" |
+| AC6 | Đạt |
+| AC7 | Đạt một phần: 8/9 câu mẫu; chạy lại cùng một câu có lúc AI không nhận ra |
+| AC8 | Đạt: 8/9 câu nghe nhầm không bị coi là lỗi; 6/6 câu lỗi ngữ pháp vẫn được sửa. `understood` đôi khi sửa luôn ngữ pháp, nhưng phần sửa lỗi vẫn nêu |
+
+Đoạn video của người học: trước "the Miss with you", nay "I want to speak Vietnamese with you." (từ gợi ý được chọn vì chính ca này, nên đây không phải bằng chứng cho từ khác). Đã chạy app thật với LLM 35B, micro giả; nói chen và nghe lại vẫn chạy. AI cất tiếng sau 6,7–7,5 giây; lượt đầu 10,7 giây.
+
+Giới hạn: mẫu giọng người học nhỏ, phần lớn là từ đơn; chưa thử micro thật. Góp ý phát âm giờ hiện sau phần sửa lỗi, chậm hơn trước vài giây.

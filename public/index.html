@@ -871,6 +871,8 @@
                         if (current === turn) playReply(turn, event.audioUrl);
                     } else if (event.type === 'correction') {
                         if (event.correction) addLine(aiBubble, `💡 ${event.correction}`, 'correction');
+                    } else if (event.type === 'understood') {
+                        addLine(userBubble, `👂 AI hiểu là: ${event.text}`, 'pronunciation');
                     } else if (event.type === 'pronunciation') {
                         showPronunciation(userBubble, event.mistakes);
                         turn.mispronounced = event.mistakes?.[0]?.word;

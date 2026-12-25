@@ -122,8 +122,8 @@ def is_mistake(sound, heard, position, word_length):
         return False  # vowels, r, h, y and the flapped t vary too much between accents
     if heard is GAP:
         return position == word_length - 1 and sound not in "tdnl"  # natives often drop these
-    if heard in VOWELS:
-        return False
+    if heard not in CONSONANTS:
+        return False  # a vowel, or a sound English does not have: nothing useful to say about it
     return not same_sound(sound, heard)
 
 

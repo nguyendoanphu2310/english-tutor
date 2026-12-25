@@ -13,8 +13,9 @@ from faster_whisper.audio import decode_audio
 from kokoro_onnx import Kokoro
 
 from pronunciation import PronunciationChecker
+from recognition_prompt import HINTS, recognition_prompt
 
-PRELOADED_WHISPER = "base.en"
+PRELOADED_WHISPER = "small"
 LANGUAGE_DETECTOR = "base"  # multilingual, and fast enough to run on every turn
 # Accented speech can look like the speaker's mother tongue, so switching needs near certainty.
 HELP_LANGUAGE_MIN_PROBABILITY = 0.9
@@ -56,13 +57,14 @@ except Exception as error:  # optional: the conversation works without it
     print(f"[speech] pronunciation feedback is off: {error}", file=sys.stderr, flush=True)
 
 
-def transcribe(path, model, lang, help_model, help_lang):
+def transcribe(path, model, lang, help_model, help_lang, last_reply=None):
     """Transcribes in the practice language, or in help_lang when the speaker clearly switched to it."""
+    prompt = recognition_prompt(last_reply, HINTS if lang == "en" else ())
     audio = decode_audio(path)
     _, _, probabilities = whisper(LANGUAGE_DETECTOR).detect_language(audio)
     if dict(probabilities)[help_lang] >= HELP_LANGUAGE_MIN_PROBABILITY:
-        model, lang = help_model, help_lang
-    segments, _ = whisper(model).transcribe(audio, language=lang)
+        model, lang, prompt = help_model, help_lang, None
+    segments, _ = whisper(model).transcribe(audio, language=lang, initial_prompt=prompt)
     return {"text": " ".join(s.text.strip() for s in segments).strip(), "lang": lang}
 
 
