@@ -1,7 +1,8 @@
 # Nghe lại câu trả lời của AI và câu mình vừa nói
 
 - **Mã task:** 2026122501
-- **Status:** PLANNED
+- **Status:** APPROVED
+- **Duyệt:** Architect, 2026-12-25 ("Anh duyệt").
 - **Risk:** LOW — chỉ sửa `public/index.html`; không đổi API, không lưu gì xuống đĩa; revert một commit là xong.
 - **Class:** SOFT
 - **AI-OS:** 1.4.0
