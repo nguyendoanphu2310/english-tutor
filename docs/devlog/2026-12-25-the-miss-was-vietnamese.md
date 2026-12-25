@@ -6,7 +6,7 @@ tags: [voice, speech-recognition, whisper, llm]
 status: draft
 links:
   task: ../tasks/2026121906-better-english-recognition.md
-  pr: none
+  pr: https://github.com/nguyendoanphu2310/english-tutor/pull/4
   lesson: none
 ---
 

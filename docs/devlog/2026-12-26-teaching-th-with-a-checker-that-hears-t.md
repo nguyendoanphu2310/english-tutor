@@ -6,7 +6,7 @@ tags: [voice, pronunciation, wav2vec2, ux]
 status: draft
 links:
   task: ../tasks/2026122502-pronunciation-drill.md
-  pr: none
+  pr: https://github.com/nguyendoanphu2310/english-tutor/pull/4
   lesson: L-20261225-01, L-20261225-02, L-20261225-03
 ---
 
