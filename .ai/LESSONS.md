@@ -50,3 +50,18 @@ Correction:  Feedback to the learner says, in Vietnamese and without needing IPA
 Scope:       project:english-tutor
 Status:      active
 ```
+
+```text
+ID:          L-20261225-03
+Class:       LC-4
+Date:        2026-12-25
+Trigger:     Installing the Engclaw .exe was recommended from its feature list and screenshots. The
+             Architect: it is a 30-star repo, how can you be sure it is any good? Nothing about its
+             author, age, installer build or signature had been checked.
+Root cause:  RC-6 — a matching feature list was taken as enough reason to install a program.
+Correction:  Before recommending a third-party program or package, check and report: its age, who
+             maintains it, how the download is built, whether it is signed, and independent reviews.
+             State what stays unknown, and offer a way to try it in isolation.
+Scope:       project:english-tutor
+Status:      active
+```
