@@ -174,7 +174,7 @@ Giới hạn:
 - Bộ giọng máy `final` với câu ghép: từ đơn báo nhầm 37/140, bắt đúng 301/359; cụm từ 15/80 và 168/216. Từ đơn tốt hơn, cụm từ kém hơn một chút. Chưa có cụm từ của người bản xứ để đối chiếu.
 - Chưa thử bằng micro thật, và chưa chạy cùng LLM thật.
 
-## 10. Bổ sung: chỉ cách sửa, không chỉ nêu ký hiệu (PLANNED, chờ duyệt)
+## 10. Bổ sung: chỉ cách sửa, không chỉ nêu ký hiệu (TẠM DỪNG)
 
 Phản hồi của Architect sau khi dùng thật (2026-12-25, từ "experience", 4 dòng lỗi): không biết phiên âm của từ và không biết đọc sao cho đúng, nên không sửa được. L-20261225-02.
 
@@ -192,3 +192,5 @@ Kế hoạch:
 4. `public/index.html`: hiện AC14–AC16.
 
 Giới hạn: chữ Việt chỉ gần đúng (tiếng Việt không có "th", "sh" cuối từ), nên luôn đi kèm giọng mẫu và cách đặt miệng.
+
+Quyết định (Architect, 2026-12-25: "Thử Engclaw trước"): tạm dừng § 10. Engclaw (github.com/pikann/engclaw, GPL-3.0) đã có mẹo đặt lưỡi tiếng Việt, hình môi và lưỡi, luyện lại từng từ. Hợp thì dùng nó để luyện phát âm và bỏ § 10. Không hợp thì làm tiếp § 10, hình lấy từ `vocal-tract-viz` (MIT, npm 0.4.1) thay vì tự vẽ, sau khi đối chiếu với tài liệu ngữ âm; không chép mã hay lời chỉ dẫn của Engclaw vì giấy phép GPL.
