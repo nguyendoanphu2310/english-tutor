@@ -17,17 +17,20 @@ Browser (public/index.html)
 Node (server.js, Express 5, :3000 on 0.0.0.0)          response = one JSON event per line
  4  multer writes the file to uploads/ (deleted when the turn ends)
  5  STT (skipped for text): speech_worker.py `transcribe` (faster-whisper; `base` detects the
-    language; Vietnamese → small, else base.en for English, base for the others)
+    language; small for English and Vietnamese, base for the others). The tutor's last reply and, for
+    English, a few hint words (recognition_prompt.py) tell it what to expect. SAVE_RECORDINGS=1 keeps
+    the WAV and the text in recordings/talk/ (git-ignored)
                                                          → heard {turnId, userText}
  6  waits for the previous turn to be saved or dropped; language change clears `turns`;
     a turn listed in replaceTurns is left out
  7  LLM: POST http://localhost:9931/v1/chat/completions, stream
-        system prompt + remembered turns + this one (Vietnamese in it → help note appended); expects {"reply", "correction"} in that order
+        system prompt + remembered turns + this one (Vietnamese in it → help note appended); expects {"reply", "understood", "correction"} in that order
  8  TTS as soon as "reply" is complete: speech_worker.py `speak` (Kokoro)
         → public/reply_<ms>.wav (deleted after 60 s)     → reply {reply, audioUrl}
-    then, English only: speech_worker.py `pronounce` (pronunciation.py, wav2vec2 phonemes vs espeak)
-                                                         → pronunciation {mistakes}
- 9  whole answer received: turn saved                    → correction, done
+ 9  whole answer received: turn saved                    → understood {text} if the LLM thinks words
+                                                           were misheard, then correction
+    then, English only: speech_worker.py `pronounce` (pronunciation.py, wav2vec2 phonemes vs espeak),
+    against what the LLM understood                      → pronunciation {mistakes}, done
         │
 Browser
 10  plays the reply, adds the correction to the same bubble and mispronounced words to the user's
@@ -37,6 +40,26 @@ Browser
     buttons are locked from speech start until the reply has been played
 ```
 
+Drill, English only: practising a word or phrase until it is right twice in a row. It opens from the
+"Luyện" button beside a mispronounced word, from the word box, or by itself after the reply when the
+"Luyện từ sai" switch is on. While it is open, speech goes here instead of `/api/talk`, never to the
+LLM or `turns`, and MicVAD accepts shorter speech and a shorter pause.
+
+```text
+POST /api/drill/sample {text, language}  → speech_worker.py `describe`, `speak` twice (normal, slow)
+                                         → {text, words: [{word, syllables}], audioUrl, slowAudioUrl}
+POST /api/drill/check  multipart: audio, text, language → speech_worker.py `drill` (pronunciation.py:
+     right sound vs the ones it is confused with, scored after the fixed clip drill_lead_in.wav)
+                                         → {matched, words: [{word, sounds: [{expected, heard, puffed, syllable}]}]}
+```
+
+`public/sounds.js` turns those sounds into what the learner sees: a Vietnamese-style spelling, what to do
+with the mouth, and a mouth position drawn by `public/libs/vocal-tract-viz.js` (MIT, 0.4.1, copied).
+
+The checker is wrong on about 1 right word in 10 (`python measure_drill.py people`), so a drill can
+always be skipped. A "th" the model takes for t passes when at least 100 ms of hiss comes before the
+vowel (`puffed`); the page then only asks for a softer release.
+
 `speech_worker.py` is one long-lived child of the server (JSON lines over stdin/stdout, one request
 at a time). It is restarted by the next request if it dies, and exits when the server does.
 
@@ -44,7 +67,7 @@ External processes the server needs, none started by this repo:
 
 | Dependency | How reached | Notes |
 |---|---|---|
-| Python with `faster_whisper` | `python` on PATH | models `base.en`, `base`, `small` downloaded by the library on first use |
+| Python with `faster_whisper` | `python` on PATH | models `base`, `small` downloaded by the library on first use |
 | Python with `kokoro_onnx`, `soundfile` | `python` on PATH | `kokoro-v1.0.onnx`, `voices-v1.0.bin` relative to the server's cwd; git-ignored |
 | Phoneme model | `models/wav2vec2-espeak/model_uint8.onnx` + `vocab.json` (git-ignored) | from Hugging Face `onnx-community/wav2vec2-lv-60-espeak-cv-ft-ONNX`; the `int8` file does not run on onnxruntime CPU. Missing → feedback off, conversation unaffected |
 | OpenAI-compatible LLM server | `localhost:9931` | llama.cpp `llama-server` with Qwen4-35B-A3B, started by hand |

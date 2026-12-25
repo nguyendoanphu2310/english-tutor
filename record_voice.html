@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Ghi âm luyện phát âm</title>
+<style>
+    body { font-family: system-ui, sans-serif; background: #0f172a; color: #f8fafc; max-width: 600px; margin: 0 auto; padding: 24px 20px; line-height: 1.5; }
+    .muted { color: #cbd5e1; }
+    .card { background: #1e293b; border-radius: 12px; padding: 24px; margin: 20px 0; text-align: center; }
+    .card.wrong { outline: 2px solid #fbbf24; }
+    #task { font-weight: bold; }
+    #say { font-size: 40px; font-weight: bold; margin: 8px 0; overflow-wrap: anywhere; }
+    #level { height: 8px; background: #334155; border-radius: 4px; margin: 16px 0; overflow: hidden; }
+    #level div { height: 100%; width: 0; background: #22c55e; }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; }
+    button { flex: 1; min-width: 130px; padding: 14px; font: inherit; font-weight: bold; border: 0; border-radius: 10px; background: #334155; color: #f8fafc; cursor: pointer; }
+    button.main { background: #22c55e; color: #000; }
+    button.stop { background: #ef4444; color: #000; }
+    button:disabled { opacity: .4; cursor: default; }
+    #message { min-height: 1.5em; color: #fbbf24; }
+</style>
+</head>
+<body>
+<h1>Ghi âm để đo máy chấm</h1>
+<p class="muted">Mỗi từ đọc hai lần: một lần cố đọc đúng, một lần cố đọc sai như gợi ý. Bản ghi chỉ lưu trên máy này.</p>
+<p id="progress"></p>
+<div class="card" id="card">
+    <div id="task"></div>
+    <div id="say"></div>
+    <div id="hint" class="muted"></div>
+    <div id="level"><div></div></div>
+    <div class="row">
+        <button id="sample">Nghe mẫu</button>
+        <button id="record" class="main">Ghi âm</button>
+    </div>
+</div>
+<div class="row">
+    <button id="listen" disabled>Nghe lại</button>
+    <button id="keep" disabled>Giữ, sang câu sau</button>
+</div>
+<p id="message" role="status"></p>
+<p class="muted">Phím cách: ghi / dừng. Enter: giữ và sang câu sau. Đọc chưa ưng thì bấm ghi lại. <button id="back" style="min-width:0;padding:6px 12px">Quay lại câu trước</button></p>
+<script>
+const SAMPLE_RATE = 16000;
+const MAX_SECONDS = 8;
+const QUIET_PEAK = 0.03;
+const $ = id => document.getElementById(id);
+const player = new Audio();
+let steps = [];         // { index, reading, text, misread, done }
+let position = 0;
+let recorder = null;    // { stream, context, chunks } while recording
+let starting = false;
+let take = null;        // { blob, url } waiting to be kept
+
+function toWav(samples) {
+    const view = new DataView(new ArrayBuffer(44 + samples.length * 2));
+    const write = (at, text) => [...text].forEach((c, i) => view.setUint8(at + i, c.charCodeAt(0)));
+    write(0, 'RIFF'); view.setUint32(4, 36 + samples.length * 2, true); write(8, 'WAVEfmt ');
+    view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+    view.setUint32(24, SAMPLE_RATE, true); view.setUint32(28, SAMPLE_RATE * 2, true);
+    view.setUint16(32, 2, true); view.setUint16(34, 16, true);
+    write(36, 'data'); view.setUint32(40, samples.length * 2, true);
+    samples.forEach((s, i) => view.setInt16(44 + i * 2, Math.max(-1, Math.min(1, s)) * 0x7FFF, true));
+    return new Blob([view], { type: 'audio/wav' });
+}
+
+function dropTake() {
+    player.pause();
+    if (take) URL.revokeObjectURL(take.url);
+    take = null;
+}
+
+function show(message = '') {
+    const step = steps[position];
+    const done = steps.filter(s => s.done).length;
+    $('progress').textContent = `Đã ghi ${done}/${steps.length}`;
+    $('message').textContent = message;
+    $('card').classList.toggle('wrong', step?.reading === 'wrong');
+    if (step) {
+        $('task').textContent = step.reading === 'right' ? 'Cố đọc ĐÚNG' : 'Cố đọc SAI';
+        $('say').textContent = step.reading === 'right' ? step.text : step.misread;
+        $('hint').textContent = step.reading === 'right' ? 'Đọc tự nhiên, như lúc nói với AI' : `Đọc sai từ gốc “${step.text}” đúng như chữ ở trên`;
+    } else {
+        $('task').textContent = 'Xong rồi!';
+        $('say').textContent = '🎉';
+        $('hint').textContent = 'Nhắn Claude là đã ghi xong để đo kết quả.';
+    }
+    $('record').textContent = recorder ? 'Dừng' : take ? 'Ghi lại' : 'Ghi âm';
+    $('record').className = recorder ? 'stop' : 'main';
+    $('record').disabled = !step || starting;
+    $('sample').disabled = !step || Boolean(recorder) || starting;
+    $('listen').disabled = $('keep').disabled = !take || Boolean(recorder);
+    $('back').disabled = position === 0 || Boolean(recorder) || starting;
+}
+
+async function start() {
+    dropTake();
+    starting = true;
+    show('Đang mở micro...');
+    let stream;
+    try {
+        // Same microphone settings as the tutor page (MicVAD defaults).
+        stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, autoGainControl: true, noiseSuppression: true } });
+        const context = new AudioContext({ sampleRate: SAMPLE_RATE });
+        const code = `registerProcessor('tap', class extends AudioWorkletProcessor {
+            process([input]) { if (input[0]) this.port.postMessage(input[0].slice()); return true; } });`;
+        const module = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }));
+        await context.audioWorklet.addModule(module);
+        URL.revokeObjectURL(module);
+        const tap = new AudioWorkletNode(context, 'tap');
+        const session = { stream, context, chunks: [], samples: 0 };
+        tap.port.onmessage = ({ data }) => {
+            if (recorder !== session) return;
+            session.chunks.push(data);
+            session.samples += data.length;
+            const peak = data.reduce((most, s) => Math.max(most, Math.abs(s)), 0);
+            $('level').firstElementChild.style.width = `${Math.min(100, peak * 150)}%`;
+            if (session.samples > MAX_SECONDS * SAMPLE_RATE) stop();
+        };
+        context.createMediaStreamSource(stream).connect(tap);
+        recorder = session;
+        starting = false;
+        show('Đang ghi... đọc xong thì bấm Dừng');
+    } catch (error) {
+        console.error(error);
+        stream?.getTracks().forEach(track => track.stop());
+        starting = false;
+        show(`Không mở được micro (${error.name}). Kiểm tra quyền micro của trình duyệt.`);
+    }
+}
+
+function stop() {
+    const { stream, context, chunks, samples } = recorder;
+    recorder = null;
+    stream.getTracks().forEach(track => track.stop());
+    context.close();
+    $('level').firstElementChild.style.width = '0';
+    const audio = new Float32Array(samples);
+    let offset = 0;
+    for (const chunk of chunks) { audio.set(chunk, offset); offset += chunk.length; }
+    const peak = audio.reduce((most, s) => Math.max(most, Math.abs(s)), 0);
+    if (peak < QUIET_PEAK) return show('Gần như không có tiếng. Kiểm tra micro rồi ghi lại nhé.');
+    const blob = toWav(audio);
+    take = { blob, url: URL.createObjectURL(blob) };
+    show('Nghe lại, ưng thì bấm Giữ');
+}
+
+async function keep() {
+    const step = steps[position];
+    $('keep').disabled = true;
+    try {
+        const res = await fetch(`/recording/${step.index}/${step.reading}`, { method: 'PUT', headers: { 'Content-Type': 'audio/wav' }, body: take.blob });
+        if (!res.ok) throw new Error(res.status);
+    } catch (error) {
+        console.error(error);
+        return show('Chưa lưu được. Server còn chạy không? Bấm Giữ để thử lại.');
+    }
+    step.done = true;
+    dropTake();
+    position++;
+    show();
+}
+
+function play(url) {
+    player.src = url;
+    player.play().catch(error => { if (error.name !== 'AbortError') $('message').textContent = 'Không phát được âm thanh.'; });
+}
+
+$('record').onclick = () => { player.pause(); recorder ? stop() : start(); };
+$('sample').onclick = () => play(`/sample/${steps[position].index}`);
+$('listen').onclick = () => play(take.url);
+$('keep').onclick = keep;
+$('back').onclick = () => { dropTake(); position--; show(); };
+document.onkeydown = event => {
+    const button = { ' ': 'record', Enter: 'keep' }[event.key];
+    if (!button) return;
+    event.preventDefault(); // or the focused button would be pressed as well
+    if (!event.repeat) $(button).click();
+};
+
+(async () => {
+    const texts = await (await fetch('/texts')).json();
+    steps = ['right', 'wrong'].flatMap(reading => texts.map(({ text, misread, done }, index) => ({ index, reading, text, misread, done: done.includes(reading) })));
+    const next = steps.findIndex(step => !step.done);
+    position = next < 0 ? steps.length : next;
+    show();
+})();
+</script>
+</body>
+</html>

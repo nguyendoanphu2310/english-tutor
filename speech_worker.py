@@ -13,8 +13,9 @@ from faster_whisper.audio import decode_audio
 from kokoro_onnx import Kokoro
 
 from pronunciation import PronunciationChecker
+from recognition_prompt import HINTS, recognition_prompt
 
-PRELOADED_WHISPER = "base.en"
+PRELOADED_WHISPER = "small"
 LANGUAGE_DETECTOR = "base"  # multilingual, and fast enough to run on every turn
 # Accented speech can look like the speaker's mother tongue, so switching needs near certainty.
 HELP_LANGUAGE_MIN_PROBABILITY = 0.9
@@ -56,28 +57,42 @@ except Exception as error:  # optional: the conversation works without it
     print(f"[speech] pronunciation feedback is off: {error}", file=sys.stderr, flush=True)
 
 
-def transcribe(path, model, lang, help_model, help_lang):
+def transcribe(path, model, lang, help_model, help_lang, last_reply=None):
     """Transcribes in the practice language, or in help_lang when the speaker clearly switched to it."""
+    prompt = recognition_prompt(last_reply, HINTS if lang == "en" else ())
     audio = decode_audio(path)
     _, _, probabilities = whisper(LANGUAGE_DETECTOR).detect_language(audio)
     if dict(probabilities)[help_lang] >= HELP_LANGUAGE_MIN_PROBABILITY:
-        model, lang = help_model, help_lang
-    segments, _ = whisper(model).transcribe(audio, language=lang)
+        model, lang, prompt = help_model, help_lang, None
+    segments, _ = whisper(model).transcribe(audio, language=lang, initial_prompt=prompt)
     return {"text": " ".join(s.text.strip() for s in segments).strip(), "lang": lang}
 
 
-def speak(text, path, voice, lang):
-    samples, sample_rate = kokoro.create(text, voice=voice, speed=1.0, lang=lang)
+def speak(text, path, voice, lang, speed=1.0):
+    samples, sample_rate = kokoro.create(text, voice=voice, speed=speed, lang=lang)
     sf.write(path, samples, sample_rate)
 
 
-def pronounce(path, text):
+def pronunciation():
     if pronunciation_checker is None:
         raise RuntimeError("pronunciation model not loaded")
-    return pronunciation_checker.check(path, text)
+    return pronunciation_checker
 
 
-COMMANDS = {"transcribe": transcribe, "speak": speak, "pronounce": pronounce}
+def pronounce(path, text):
+    return pronunciation().check(path, text)
+
+
+def drill(path, text):
+    return pronunciation().drill(path, text)
+
+
+def describe(text):
+    """How to say the words, or None when no drill is possible."""
+    return pronunciation_checker and pronunciation_checker.describe(text)
+
+
+COMMANDS = {"transcribe": transcribe, "speak": speak, "pronounce": pronounce, "drill": drill, "describe": describe}
 
 for line in sys.stdin:
     request = json.loads(line)
