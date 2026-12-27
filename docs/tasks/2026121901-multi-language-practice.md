@@ -1,7 +1,7 @@
 # Luyện nói nhiều ngôn ngữ (chọn ngôn ngữ ở giao diện)
 
 - **Mã task:** 2026121901
-- **Status:** IMPLEMENTED
+- **Status:** VERIFIED (PARTIAL: Architect xác nhận đạt, 2026-12-27; AC9 chưa đạt ở lần đo cuối: Whisper `base` nghe sai câu tiếng Trung mẫu)
 - **Duyệt:** Architect, 2026-12-19 ("duyệt 2 task"). D1, D2 chưa được trả lời riêng: lấy theo đề xuất trong § 8. D3 (tải Whisper `base`) chưa được cho phép.
 - **Risk:** MEDIUM — thay đổi contract `POST /api/talk` (thêm field) và cả 3 khâu STT → LLM → TTS; đảo ngược được bằng revert, không có dữ liệu lưu trữ.
 - **Class:** SOFT
