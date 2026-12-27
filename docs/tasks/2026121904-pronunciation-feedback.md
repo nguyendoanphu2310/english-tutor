@@ -1,7 +1,7 @@
 # Chấm phát âm tiếng Anh từ âm thanh thật
 
 - **Mã task:** 2026121904
-- **Status:** IMPLEMENTED
+- **Status:** VERIFIED (PARTIAL: Architect xác nhận đạt, 2026-12-27; không có ghi nhận đo AC6, 10 câu đọc bằng giọng thật)
 - **Duyệt:** Architect, 2026-12-19 ("duyệt"), gồm cả việc tải model âm vị 318 MB.
 - **Risk:** MEDIUM — thêm một khâu và một sự kiện mới vào `/api/talk`; tắt hoặc revert được.
 - **Class:** SOFT

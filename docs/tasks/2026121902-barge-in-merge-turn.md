@@ -1,7 +1,7 @@
 # Nói chen khi AI đang xử lý / đang nói: dừng, ghép phần nói thêm, trả lời lại
 
 - **Mã task:** 2026121902
-- **Status:** IMPLEMENTED
+- **Status:** VERIFIED (PARTIAL: Architect xác nhận đạt, 2026-12-27; không có ghi nhận kiểm riêng AC1, AC2, AC3, AC6, AC7 bằng micro thật)
 - **Duyệt:** Architect, 2026-12-19 ("duyệt 2 task"). D1, D2 lấy theo đề xuất: cho chen cả lúc AI đang đọc, có công tắc; REDEMPTION_MS = 2000.
 - **Risk:** MEDIUM — đổi vòng đời một lượt nói ở cả client và server (hủy request, rollback lịch sử chat); đảo ngược được bằng revert, không có dữ liệu lưu trữ.
 - **Class:** SOFT

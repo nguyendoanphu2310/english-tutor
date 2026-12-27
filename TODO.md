@@ -1,11 +1,11 @@
 # TODO
 
-- [ ] [2026121901](docs/tasks/2026121901-multi-language-practice.md) Luyện nói nhiều ngôn ngữ (chọn ngôn ngữ ở giao diện) — MEDIUM
-- [ ] [2026121902](docs/tasks/2026121902-barge-in-merge-turn.md) Nói chen khi AI đang xử lý/đang nói: dừng, ghép, trả lời lại — MEDIUM, làm sau 2026121901
-- [ ] [2026121903](docs/tasks/2026121903-faster-first-reply.md) Nghe AI trả lời sớm hơn: giữ Whisper/Kokoro chạy sẵn, đọc trước phần sửa lỗi — MEDIUM
-- [ ] [2026121904](docs/tasks/2026121904-pronunciation-feedback.md) Chấm phát âm tiếng Anh từ âm thanh thật — MEDIUM, làm sau 2026121903
-- [ ] [2026121905](docs/tasks/2026121905-vietnamese-help-and-text-chat.md) Bí thì nói tiếng Việt hoặc gõ chat, AI chỉ cách nói — MEDIUM
-- [ ] [2026121906](docs/tasks/2026121906-better-english-recognition.md) Ghi đúng hơn câu tiếng Anh nói bằng giọng Việt — MEDIUM
+- [x] [2026121901](docs/tasks/2026121901-multi-language-practice.md) Luyện nói nhiều ngôn ngữ (chọn ngôn ngữ ở giao diện) — MEDIUM
+- [x] [2026121902](docs/tasks/2026121902-barge-in-merge-turn.md) Nói chen khi AI đang xử lý/đang nói: dừng, ghép, trả lời lại — MEDIUM, làm sau 2026121901
+- [x] [2026121903](docs/tasks/2026121903-faster-first-reply.md) Nghe AI trả lời sớm hơn: giữ Whisper/Kokoro chạy sẵn, đọc trước phần sửa lỗi — MEDIUM
+- [x] [2026121904](docs/tasks/2026121904-pronunciation-feedback.md) Chấm phát âm tiếng Anh từ âm thanh thật — MEDIUM, làm sau 2026121903
+- [x] [2026121905](docs/tasks/2026121905-vietnamese-help-and-text-chat.md) Bí thì nói tiếng Việt hoặc gõ chat, AI chỉ cách nói — MEDIUM
+- [x] [2026121906](docs/tasks/2026121906-better-english-recognition.md) Ghi đúng hơn câu tiếng Anh nói bằng giọng Việt — MEDIUM
 - [ ] [2026122501](docs/tasks/2026122501-replay-voice.md) Nghe lại câu AI trả lời và câu mình vừa nói — LOW
 - [ ] [2026122502](docs/tasks/2026122502-pronunciation-drill.md) Luyện phát âm một từ hoặc cụm từ đến khi đúng — MEDIUM, không làm song song với 2026121906
 - [ ] [2026122701](docs/tasks/2026122701-side-practice-input.md) Ô nhập từ muốn luyện nằm bên cạnh, luôn trong tầm tay — LOW

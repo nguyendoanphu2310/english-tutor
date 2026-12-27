@@ -1,7 +1,7 @@
 # Bí thì nói tiếng Việt hoặc gõ chat, AI chỉ cách nói bằng ngôn ngữ đang học
 
 - **Mã task:** 2026121905
-- **Status:** IMPLEMENTED
+- **Status:** VERIFIED (PARTIAL: Architect xác nhận đạt, 2026-12-27; không có ghi nhận đo AC6 bằng giọng thật; AC7 chưa so được tổng thời gian)
 - **Duyệt:** Architect, 2026-12-19 ("duyệt"), gồm cả việc tải Whisper `small` (D1).
 - **Risk:** MEDIUM — `/api/talk` nhận thêm tin nhắn chữ, đổi cách chọn ngôn ngữ nghe và đổi system prompt; revert được.
 - **Class:** SOFT

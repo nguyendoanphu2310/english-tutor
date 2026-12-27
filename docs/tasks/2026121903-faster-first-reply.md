@@ -1,7 +1,7 @@
 # Nghe AI trả lời sớm hơn: giữ Whisper/Kokoro chạy sẵn, đọc câu trả lời trước phần sửa lỗi
 
 - **Mã task:** 2026121903
-- **Status:** IMPLEMENTED
+- **Status:** VERIFIED (PARTIAL: Architect xác nhận đạt, 2026-12-27; không có ghi nhận kiểm với loa ngoài, Safari)
 - **Duyệt:** Architect, 2026-12-19 ("duyệt").
 - **Risk:** MEDIUM — đổi contract `POST /api/talk` từ một JSON sang luồng sự kiện, và thêm một tiến trình Python sống lâu; đảo ngược được bằng revert.
 - **Class:** SOFT
