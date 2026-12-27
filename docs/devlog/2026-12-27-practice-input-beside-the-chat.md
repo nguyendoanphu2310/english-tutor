@@ -6,7 +6,7 @@ tags: [voice, ux, css]
 status: draft
 links:
   task: docs/tasks/2026122701-side-practice-input.md
-  pr: none
+  pr: https://github.com/nguyendoanphu2310/english-tutor/pull/5
   lesson: none
 ---
 
