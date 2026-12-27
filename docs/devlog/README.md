@@ -2,6 +2,7 @@
 
 | Date | Entry | Tags | Status |
 |---|---|---|---|
+| 2026-12-27 | [Keeping a practice box in reach when the chat scrolls the page](2026-12-27-practice-input-beside-the-chat.md) | voice, ux, css | draft |
 | 2026-12-26 | [Teaching "th" with a checker that hears "t"](2026-12-26-teaching-th-with-a-checker-that-hears-t.md) | voice, pronunciation, wav2vec2, ux | draft |
 | 2026-12-25 | ["Speak with the Miss with you": getting a speech recogniser to hear "Vietnamese"](2026-12-25-the-miss-was-vietnamese.md) | voice, speech-recognition, whisper, llm | draft |
 | 2026-12-25 | [Why a voice tutor heard "practice" as "plastic"](2026-12-25-practice-heard-as-plastic.md) | voice, speech-recognition, whisper, pronunciation | draft |

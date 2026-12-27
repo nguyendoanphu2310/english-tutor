@@ -288,6 +288,51 @@
             top: 0;
         }
 
+        /* The chat scrolls the page, so the practice input stays in view: on top, or beside the chat. */
+        #drillControls {
+            padding: 12px 0;
+            background: #0f172a;
+        }
+
+        #drillControls .drill-form {
+            margin-bottom: 0;
+        }
+
+        /* An open drill needs the top edge for the status line. */
+        body:not(.drilling) #drillControls {
+            position: sticky;
+            top: 0;
+            z-index: 1;
+        }
+
+        @media (min-width: 920px) {
+            /* Centred, unless that leaves no room for the panel on the right. */
+            body {
+                margin-right: max(272px, calc(50% - 320px));
+            }
+
+            #drillControls,
+            body:not(.drilling) #drillControls {
+                position: fixed;
+                top: 20px;
+                left: calc(100% - max(272px, 50% - 320px) + 8px);
+                box-sizing: border-box;
+                width: 240px;
+                padding: 16px;
+                border-radius: 12px;
+                background: #1e293b;
+            }
+
+            #drillControls .drill-form {
+                flex-direction: column;
+            }
+
+            #drillControls .drill-form input {
+                flex: none;
+                background: #0f172a;
+            }
+        }
+
         [hidden] {
             display: none !important;
         }

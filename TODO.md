@@ -8,3 +8,4 @@
 - [ ] [2026121906](docs/tasks/2026121906-better-english-recognition.md) Ghi đúng hơn câu tiếng Anh nói bằng giọng Việt — MEDIUM
 - [ ] [2026122501](docs/tasks/2026122501-replay-voice.md) Nghe lại câu AI trả lời và câu mình vừa nói — LOW
 - [ ] [2026122502](docs/tasks/2026122502-pronunciation-drill.md) Luyện phát âm một từ hoặc cụm từ đến khi đúng — MEDIUM, không làm song song với 2026121906
+- [ ] [2026122701](docs/tasks/2026122701-side-practice-input.md) Ô nhập từ muốn luyện nằm bên cạnh, luôn trong tầm tay — LOW
