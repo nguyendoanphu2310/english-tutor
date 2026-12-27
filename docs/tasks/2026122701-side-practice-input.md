@@ -1,7 +1,8 @@
 # Ô nhập từ muốn luyện nằm bên cạnh, luôn trong tầm tay
 
 - **Mã task:** 2026122701
-- **Status:** PLANNED
+- **Status:** VERIFIED
+- **Duyệt:** Architect, 2026-12-27 ("Duyệt, làm đi")
 - **Risk:** LOW — chỉ CSS trong một trang, lỗi thấy ngay, revert được. Vẫn chờ duyệt vì `.ai/CONTEXT.md` § 1.
 - **Class:** SOFT
 - **AI-OS:** 1.4.0
@@ -33,3 +34,25 @@ Bố cục trang. Không đổi JavaScript, API hay khung luyện.
    - Công tắc "Luyện từ sai" đi cùng ô nhập, vì cùng một khối.
 2. Reuse: giữ nguyên HTML và mã xử lý hiện có, chỉ thêm CSS.
 3. Kiểm tra: chạy app, mở trong trình duyệt ở 1440, 960 và 375 px với hội thoại dài; cuộn, nhập từ, đổi ngôn ngữ. Dự án chưa có test tự động.
+
+## 5. Thực hiện
+
+- `public/index.html`: thêm CSS cho `#drillControls`: thẻ cố định bên phải từ 920 px, dính mép trên ở cửa sổ hẹp hơn. Không lệch kế hoạch.
+- Build/test: dự án chưa có; `pnpm test` chỉ là placeholder nên không chạy.
+
+## 6. Review (tự review)
+
+Outcome: PASS. Không có BLOCKER, MAJOR hay MINOR.
+
+- [NOTE] `public/index.html`, `#drillControls`: ở cửa sổ hẹp, khối dính cao 100–120 px nên hội thoại còn ít chỗ hơn. Đúng theo kế hoạch.
+
+## 7. Kiểm tra
+
+App thật trong trình duyệt nhúng, hội thoại giả 30 tin nhắn; đo vị trí và phần tử tại tâm ô nhập.
+
+PASS [AC1] [E1] 1440, 960 và 920 px, cuộn đầu và cuối trang (giữa trang: 1440, 960): ô nhập luôn ở cách mép trên 20 px, không bị che; mép trái của thẻ cách hội thoại 28 px; không tràn ngang.
+PASS [AC2] [E1] 919 và 375 px: cuộn thì khối dính ở mép trên, không tràn ngang; mở khung luyện ở 375 px thì thôi dính, dòng trạng thái ở mép trên.
+PASS [AC3] [E1] 1440 px, đang ở cuối hội thoại, gõ "think" rồi Enter: khung luyện mở với đúng từ, ô nhập vẫn hiện.
+PASS [AC4] [E1] đổi sang 中文: khối ẩn, khung luyện đóng; đổi lại English thì hiện lại.
+
+Chưa kiểm: điện thoại thật (bàn phím ảo), Safari/Firefox, luyện bằng micro thật (mã xử lý không đổi).
