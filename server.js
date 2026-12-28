@@ -136,13 +136,14 @@ async function checkPronunciation(filePath, userText) {
 }
 
 // Streams the LLM answer and calls onText with everything received so far.
-async function streamChat(messages, signal, onText, fields) {
+async function streamChat(messages, signal, onText, fields, maxTokens) {
     const res = await fetch('http://localhost:9931/v1/chat/completions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
             messages,
             stream: true,
+            max_tokens: maxTokens,
             temperature: fields ? 0 : 0.7,
             chat_template_kwargs: { enable_thinking: false },
             response_format: fields ? {
@@ -208,6 +209,8 @@ app.get('/api/languages', (req, res) => {
 // A turn is either spoken (audio) or typed (text). Responds with one JSON event per line: heard,
 // reply, understood (when the LLM thinks words were misheard), correction, pronunciation (spoken
 // English), done; or error.
+require('./lookup')(app, streamChat, callSpeechWorker);
+
 app.post('/api/talk', upload.single('audio'), async (req, res) => {
     // The page cancels a turn when the user keeps talking; stop work for it and record nothing.
     const cancel = new AbortController();

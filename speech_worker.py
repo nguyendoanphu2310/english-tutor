@@ -142,6 +142,7 @@ def practice(text, audio=None, speed=1, sampleId=None):
 
 
 COMMANDS["practice"] = practice
+COMMANDS["ipa"] = lambda text: kokoro.tokenizer.phonemize(text, "en-us").strip()
 
 for line in sys.stdin:
     request = json.loads(line)
