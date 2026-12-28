@@ -30,6 +30,9 @@
 - If transcription throws, the uploaded file is left in `uploads/`.
 - TTS output is written into `public/`, so it is publicly served until the 60 s cleanup timer.
 
-## In flight
+## Accepted after practice on 2026-12-28
 
-Nothing. No task has been created yet.
+2026-12-27 · [Technical English practice](../docs/tasks/2026122702-technical-english-shadowing.md)
+adds a separate dialog with local drafting, playback, recording and answer review.
+Overlapping speech is replay-only pending real speaker and headset tests. Acoustic estimates
+apply to separate readings. Accuracy with human speech and regression checks on live calls remain open.

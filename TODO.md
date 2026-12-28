@@ -9,3 +9,4 @@
 - [ ] [2026122501](docs/tasks/2026122501-replay-voice.md) Nghe lại câu AI trả lời và câu mình vừa nói — LOW
 - [ ] [2026122502](docs/tasks/2026122502-pronunciation-drill.md) Luyện phát âm một từ hoặc cụm từ đến khi đúng — MEDIUM, không làm song song với 2026121906
 - [ ] [2026122701](docs/tasks/2026122701-side-practice-input.md) Ô nhập từ muốn luyện nằm bên cạnh, luôn trong tầm tay — LOW
+- [x] [2026122702](docs/tasks/2026122702-technical-english-shadowing.md) Technical English Shadowing và nghe lại mẫu cùng bản thu — HIGH, đã nghiệm thu sau khi luyện thử, kiểm thử một phần

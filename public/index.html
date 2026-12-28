@@ -333,6 +333,27 @@
             }
         }
 
+        #studio {
+            background: #172338;
+            color: inherit;
+            border: 1px solid #475569;
+            border-radius: 16px;
+            width: min(560px, 86vw);
+            line-height: 1.55;
+        }
+        #studio::backdrop { background: #020617cc }
+        #studio fieldset { border: 0; padding: 0; min-width: 0 }
+        #studio textarea, #studio select {
+            display: block; box-sizing: border-box; width: 100%; margin: 6px 0 14px;
+            border: 1px solid #64748b; padding: 10px; border-radius: 8px;
+            background: #0f172a; color: inherit; font: inherit;
+        }
+        #studio button { width: auto; padding: 10px 14px; margin: 4px 0 }
+        #studio button:disabled { opacity: .55 }
+        #openStudio, #studio .secondary { background: #334155; color: white }
+        #studioNote { white-space: pre-line; color: #bae6fd }
+        #passage { font-size: 1.2em; white-space: pre-wrap }
+        #studio audio { width: 100% }
         [hidden] {
             display: none !important;
         }
@@ -357,6 +378,57 @@
             <button class="practice">Luyện</button>
         </form>
     </div>
+    <button id="openStudio">Luyện nói đuổi · Technical English</button>
+    <dialog id="studio" aria-labelledby="studioTitle" lang="vi">
+        <button id="leaveStudio" class="secondary" style="float:right">Thoát</button>
+        <h2 id="studioTitle">Technical English</h2>
+        <fieldset id="settings">
+            <div id="prepare">
+                <select id="sourceKind" aria-label="Nguồn bài">
+                    <option value="topic">Chủ đề kỹ thuật</option>
+                    <option value="paste">Dán bài tiếng Anh</option>
+                    <option value="chat">Chọn lượt hội thoại</option>
+                </select>
+                <textarea id="material" rows="4" maxlength="4000" placeholder="Ví dụ RabbitMQ" aria-label="Nội dung nguồn"></textarea>
+                <div id="turns" hidden></div>
+                <button id="draft">Tạo bản nháp</button>
+                <button id="original" hidden class="secondary">Dùng nguyên văn</button>
+                <div id="editor" hidden>
+                    <label>Câu hỏi tiếng Anh<textarea id="promptText" maxlength="250"></textarea></label>
+                    <label>Bài mẫu · tối đa 500 ký tự<textarea id="scriptText" rows="5" maxlength="500"></textarea></label>
+                    <label>Ý kỹ thuật · sửa hoặc bỏ chi tiết chưa chắc [?]<textarea id="claims" rows="3" maxlength="800"></textarea></label>
+                    <button id="confirmLesson">Xác nhận bài và các ý</button>
+                </div>
+            </div>
+            <div id="lesson" hidden>
+                <button id="editLesson" class="secondary">Sửa bài</button>
+                <h3 id="questionText"></h3>
+                <select id="level" aria-label="Bước luyện">
+                    <option>Cụm có chữ</option><option>Từng câu</option><option>Cả đoạn · ẩn chữ</option><option>Tự trả lời</option>
+                </select>
+                <div id="guided">
+                    <p id="passage"></p>
+                    <button id="prevPart" class="secondary">← Trước</button>
+                    <span id="position"></span>
+                    <button id="nextPart" class="secondary">Tiếp →</button>
+                    <select id="tempo" aria-label="Tốc độ"><option value="1">Bình thường</option><option value="0.8">Chậm</option></select>
+                    <button id="listenSample" class="secondary">Nghe mẫu</button>
+                    <button id="repeatSample">Đọc sau mẫu</button>
+                    <button id="shadowSample">Nói đuổi</button>
+                </div>
+                <button id="freeAnswer" hidden>Thu câu trả lời</button>
+                <small style="display:block">Nên dùng tai nghe. Nói đuổi tự dừng 5 giây sau khi mẫu kết thúc. Bạn có thể dừng sớm. Đọc sau mẫu và tự trả lời thu tối đa 60 giây. Chỉ phân tích âm từng từ khi đọc sau mẫu trong tối đa 30 giây.</small>
+            </div>
+        </fieldset>
+        <p role="status" id="studioNote"></p>
+        <button id="finishTake" hidden>Dừng thu</button>
+        <button id="abortTake" hidden class="secondary">Hủy lượt</button>
+        <audio id="take" hidden controls></audio>
+        <div id="transcriptBox" hidden>
+            <label>Kiểm tra và sửa lời đã nói<textarea id="transcript" rows="4" maxlength="2000"></textarea></label>
+            <button id="evaluate">Nhận xét câu trả lời</button>
+        </div>
+    </dialog>
     <button id="startBtn">Bắt đầu cuộc gọi luyện nói</button>
     <div id="status" class="status">Bấm nút trên để bật micro</div>
     <div id="chat" class="chat-box"></div>
@@ -401,6 +473,7 @@
             showDrillControls();
         }
         languageEl.onchange = () => {
+            document.getElementById('leaveStudio').click();
             closeDrill();
             showDrillControls();
             stopReplay();
@@ -997,6 +1070,7 @@
                 onnxWASMBasePath: '/libs/',
                 ...TALK_VAD,
                 onSpeechStart: () => {
+                    if (document.getElementById('studio').open) return;
                     userSpeaking = true;
                     speechDrill = drill;
                     refreshReplayButtons();
@@ -1015,6 +1089,7 @@
                     refreshReplayButtons();
                 },
                 onSpeechEnd: (audio) => {
+                    if (document.getElementById('studio').open) return;
                     userSpeaking = false;
                     if (speechDrill !== drill) return refreshReplayButtons(); // begun before a drill opened or closed
                     if (drill) return checkReading(audio);
@@ -1030,6 +1105,7 @@
             if (drill) listening();
         };
     </script>
+    <script src="/studio.js"></script>
 </body>
 
 </html>
