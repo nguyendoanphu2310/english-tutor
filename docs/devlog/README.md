@@ -2,6 +2,7 @@
 
 | Date | Entry | Tags | Status |
 |---|---|---|---|
+| 2026-12-28 | [When a successful lookup returns two empty fields](2026-12-28-selection-lookup.md) | pronunciation, debugging | draft |
 | 2026-12-27 | [When the microphone hears the tutor](2026-12-27-shadowing-without-scoring-echo.md) | voice, shadowing, privacy | draft |
 | 2026-12-27 | [Keeping a practice box in reach when the chat scrolls the page](2026-12-27-practice-input-beside-the-chat.md) | voice, ux, css | draft |
 | 2026-12-26 | [Teaching "th" with a checker that hears "t"](2026-12-26-teaching-th-with-a-checker-that-hears-t.md) | voice, pronunciation, wav2vec2, ux | draft |
