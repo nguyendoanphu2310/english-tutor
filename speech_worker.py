@@ -3,7 +3,12 @@
 Protocol: one JSON request per stdin line, one JSON response per stdout line, matched by "id".
 Exits when stdin closes, i.e. when the Node server goes away.
 """
+import base64
+import io
 import json
+import numpy as np
+from shadow_metrics import measure, contains_sample
+import uuid
 import sys
 import time
 
@@ -94,6 +99,50 @@ def describe(text):
 
 COMMANDS = {"transcribe": transcribe, "speak": speak, "pronounce": pronounce, "drill": drill, "describe": describe}
 
+last_sample = None
+
+
+def practice(text, audio=None, speed=1, sampleId=None):
+    global last_sample
+    if audio is None:
+        samples, rate = kokoro.create(text, voice="af_heart", speed=speed, lang="en-us")
+        output = io.BytesIO()
+        sf.write(output, samples, rate, format="WAV")
+        token = uuid.uuid4().hex
+        reference = np.interp(np.arange(0, len(samples), rate / 16000), np.arange(len(samples)), samples)
+        last_sample = (token, text, reference)
+        return dict(sampleId=token, audio=base64.b64encode(output.getvalue()).decode(),
+                    metrics=measure(samples, rate, len(text.split())))
+
+    data = base64.b64decode(audio, validate=True)
+    samples = np.frombuffer(data, dtype="<i2").astype(np.float32) / 32768
+    if len(samples) > 16000 * 60:
+        raise ValueError("reading exceeds one minute")
+    metrics = measure(samples, 16000, len(text.split()))
+    if not metrics:
+        return dict(retry=True)
+    if text:
+        if last_sample is None or last_sample[:2] != (sampleId, text):
+            return dict(retry=True)
+        if contains_sample(samples, last_sample[2]):
+            return dict(retry=True, echo=True)
+    segments, _ = whisper(PRELOADED_WHISPER).transcribe(samples, language="en", vad_filter=True)
+    heard = " ".join(s.text.strip() for s in segments).strip()
+    if not heard:
+        return dict(retry=True)
+    if not text:
+        return dict(heard=heard)
+    mistakes = None
+    if pronunciation_checker and len(samples) <= 16000 * 30:
+        wav = io.BytesIO()
+        sf.write(wav, samples, 16000, format="WAV")
+        wav.seek(0)
+        mistakes = pronounce(wav, text)
+    return dict(heard=heard, metrics=metrics, mistakes=mistakes)
+
+
+COMMANDS["practice"] = practice
+
 for line in sys.stdin:
     request = json.loads(line)
     response = {"id": request["id"]}
@@ -102,3 +151,5 @@ for line in sys.stdin:
     except Exception as error:
         response["error"] = f"{type(error).__name__}: {error}"
     print(json.dumps(response, ensure_ascii=False), file=protocol_out, flush=True)
+    # Do not hold the last recording or response while waiting for another turn.
+    del line, request, response

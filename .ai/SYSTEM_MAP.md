@@ -7,6 +7,25 @@
 
 Verified by running it on branch `claude/multi-language-barge-in`, 2026-12-19.
 
+### Technical English practice (2026-12-27)
+
+`public/studio.js` pauses conversation VAD through the mic queue. The modal owns playback,
+MediaRecorder and the last local take. For guided practice the take retains the exact sample
+WAV in memory. Replaying it pauses the take and preserves the feedback without another
+request. Changing part or speed, starting a new take or leaving clears both recordings.
+Shadowing records before playback and
+stops on demand or 5 s after playback ends. Its recording stays in the browser. Separate
+reading starts after playback. Reading and free answers stop after at most 60 s.
+Requests to `/api/practice/{draft,sample,read,answer,review}` bypass talk
+history, Drill, uploads and SAVE_RECORDINGS. Draft and review send explicit input only to
+the local LLM. Sample returns inline WAV. Read and answer send mono 16 kHz PCM via base64
+JSON to the worker. For read, the worker checks the ID and text against its latest synthetic
+sample in RAM. Direct correlation and clustered GCC-PHAT peaks in shadow_metrics.py flag
+possible replay before transcription or phoneme feedback (≤30 s). Real-room accuracy is unverified.
+Cancel aborts fetch and discards late results. Already dispatched worker jobs may finish.
+
+### Conversation
+
 ```text
 Browser (public/index.html)
  1  MicVAD (vad-web + onnxruntime-web, Silero model from /libs) detects end of speech (2 s pause)
