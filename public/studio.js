@@ -207,11 +207,13 @@
         showPart(0);
     };
 
-    async function microphone(signal) {
+    async function microphone(mode, signal) {
         note('Đang mở micro…');
         await micQueue;
         signal.throwIfAborted();
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true } })
+        // Shadowing talks over the sample: echo cancellation would cut the learner's voice with it.
+        const audio = mode === 'shadow' ? { echoCancellation: false, noiseSuppression: false } : { echoCancellation: true };
+        const stream = await navigator.mediaDevices.getUserMedia({ audio })
             .catch(() => { throw new Error('Không mở được micro. Kiểm tra quyền thu âm.'); });
         const stop = () => stream.getTracks().forEach(track => track.stop());
         if (signal.aborted) stop();
@@ -291,7 +293,7 @@
             signal.throwIfAborted();
             if (mode === 'listen') return note('Mẫu · ' + describe(sample.metrics));
         }
-        const stream = await microphone(signal);
+        const stream = await microphone(mode, signal);
         signal.throwIfAborted();
         const blob = await record(stream, signal, mode === 'shadow' && sample);
         signal.throwIfAborted();
