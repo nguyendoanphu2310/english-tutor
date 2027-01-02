@@ -18,7 +18,7 @@ from faster_whisper.audio import decode_audio
 from kokoro_onnx import Kokoro
 
 from pronunciation import PronunciationChecker
-from recognition_prompt import HINTS, recognition_prompt
+from recognition_prompt import HINTS, MISTAKES, recognition_prompt
 
 PRELOADED_WHISPER = "small"
 LANGUAGE_DETECTOR = "base"  # multilingual, and fast enough to run on every turn
@@ -102,7 +102,7 @@ COMMANDS = {"transcribe": transcribe, "speak": speak, "pronounce": pronounce, "d
 last_sample = None
 
 
-def practice(text, audio=None, speed=1, sampleId=None):
+def practice(text, audio=None, speed=1, sampleId=None, keepMistakes=False):
     global last_sample
     if audio is None:
         samples, rate = kokoro.create(text, voice="af_heart", speed=speed, lang="en-us")
@@ -126,7 +126,8 @@ def practice(text, audio=None, speed=1, sampleId=None):
             return dict(retry=True)
         if contains_sample(samples, last_sample[2]):
             return dict(retry=True, echo=True)
-    segments, _ = whisper(PRELOADED_WHISPER).transcribe(samples, language="en", vad_filter=True)
+    segments, _ = whisper(PRELOADED_WHISPER).transcribe(
+        samples, language="en", vad_filter=True, initial_prompt=MISTAKES if keepMistakes else None)
     heard = " ".join(s.text.strip() for s in segments).strip()
     if not heard:
         return dict(retry=True)
@@ -141,7 +142,16 @@ def practice(text, audio=None, speed=1, sampleId=None):
     return dict(heard=heard, metrics=metrics, mistakes=mistakes)
 
 
+def pronounce_answer(audio, text):
+    samples = np.frombuffer(base64.b64decode(audio, validate=True), dtype="<i2")
+    wav = io.BytesIO()
+    sf.write(wav, samples, 16000, format="WAV")
+    wav.seek(0)
+    return pronounce(wav, text)
+
+
 COMMANDS["practice"] = practice
+COMMANDS["pronounce_answer"] = pronounce_answer
 COMMANDS["ipa"] = lambda text: kokoro.tokenizer.phonemize(text, "en-us").strip()
 
 for line in sys.stdin:

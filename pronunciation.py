@@ -255,6 +255,17 @@ def ctc_scores(candidates, blank):
     return [np.logaddexp(in_blank[c, len(k)], in_sound[c, len(k) - 1]) for c, k in enumerate(candidates)]
 
 
+def split_at_pauses(samples, longest=30 * SAMPLE_RATE, window=SAMPLE_RATE // 5):
+    """Pieces the model can take at once, cut at the quietest moment of the second half."""
+    pieces = []
+    while len(samples) > longest:
+        energy = np.convolve(samples[longest // 2:longest] ** 2, np.ones(window), "valid")
+        cut = longest // 2 + int(energy.argmin()) + window // 2
+        pieces.append(samples[:cut])
+        samples = samples[cut:]
+    return [*pieces, samples]
+
+
 def loudness(samples):
     voiced = samples[np.abs(samples) > SILENCE_LEVEL]
     return float(np.sqrt((voiced ** 2).mean())) if len(voiced) else SILENCE_LEVEL
@@ -324,7 +335,8 @@ class PronunciationChecker:
         return self.session.run(None, {"input_values": samples[None]})[0][0]
 
     def heard_sounds(self, path):
-        ids = self.frame_scores(self.load(path)).argmax(-1)
+        pieces = split_at_pauses(self.load(path))
+        ids = np.concatenate([self.frame_scores(piece).argmax(-1) for piece in pieces])
         phonemes = [self.phoneme_by_id[i] for i, previous in zip(ids, [0, *ids]) if i != previous and i >= FIRST_PHONEME_ID]
         return to_sounds("".join(phonemes))
 

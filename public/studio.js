@@ -8,6 +8,10 @@
     let parts = [];
     let takeSample;
     let replay;
+    let interviews = [];
+    let interview;
+    let question = '';
+    let answerAudio = '';
 
     function stopSample() {
         if (replay) replay.pause();
@@ -36,6 +40,7 @@
     };
 
     function clearTake() {
+        answerAudio = '';
         takeSample = null;
         stopSample();
         take.pause();
@@ -75,6 +80,7 @@
     async function request(action, data, signal) {
         const errors = {
             draft: 'Không tạo được bài. Kiểm tra mô hình hội thoại cục bộ.',
+            interview: 'Không nhận xét được. Kiểm tra mô hình hội thoại cục bộ.',
             review: 'Không nhận xét được. Kiểm tra mô hình hội thoại cục bộ.',
             sample: 'Không tổng hợp được giọng mẫu.',
             read: 'Không phân tích được bản đọc.',
@@ -139,12 +145,15 @@
 
     $('sourceKind').onchange = () => {
         const source = $('sourceKind').value;
-        $('material').hidden = source === 'chat';
+        $('material').hidden = source === 'chat' || source === 'interview';
         $('turns').hidden = source !== 'chat';
         $('original').hidden = source !== 'paste';
+        $('draft').hidden = source === 'interview';
+        $('interviewTopic').hidden = source !== 'interview';
         $('material').placeholder = source === 'paste' ? 'Dán nguyên văn bài tiếng Anh' : 'Ví dụ RabbitMQ';
         $('editor').hidden = true;
         note('');
+        if (source === 'interview') return loadInterviews();
     };
     $('material').oninput = $('turns').onchange = () => { $('editor').hidden = true; };
 
@@ -155,6 +164,50 @@
         $('editor').hidden = false;
         note('Kiểm tra câu hỏi, bài mẫu và từng ý trước khi xác nhận.');
     }
+    async function loadInterviews() {
+        const topic = $('interviewTopic');
+        topic.replaceChildren(new Option('Đang tải chủ đề…', ''));
+        try {
+            const response = await fetch('/interview.json');
+            if (!response.ok) throw new Error();
+            interviews = await response.json();
+            topic.replaceChildren(new Option('Chọn chủ đề', ''), ...interviews.map(({ title, id }) => new Option(title, id)));
+        } catch {
+            topic.replaceChildren(new Option('Không tải được chủ đề', ''));
+            note('Không tải được bài phỏng vấn. Kiểm tra máy chủ rồi chọn lại nguồn.');
+        }
+    }
+    $('interviewTopic').onchange = () => {
+        interview = interviews.find(({ id }) => id === $('interviewTopic').value);
+        if (interview) openLesson(interview.question);
+    };
+
+    // An interview question is heard first: its text stays hidden until the learner asks for it.
+    function ask(text) {
+        question = text;
+        $('questionText').textContent = text;
+        $('interviewTools').hidden = !interview;
+        showQuestion(!interview);
+    }
+    function showQuestion(visible) {
+        $('questionText').hidden = !visible;
+        $('showQuestion').textContent = visible ? 'Ẩn chữ' : 'Hiện chữ';
+    }
+    $('showQuestion').onclick = () => showQuestion($('questionText').hidden);
+    $('followUp').onclick = () => {
+        const main = question === interview.followUp;
+        clearTake();
+        ask(main ? interview.question : interview.followUp);
+        $('followUp').textContent = main ? 'Câu hỏi xoáy' : 'Câu hỏi chính';
+    };
+    $('hearQuestion').onclick = () => run(async signal => {
+        const feedback = $('studioNote').textContent;
+        const sample = await request('sample', { text: question, speed: Number($('tempo').value) }, signal);
+        note('Đang hỏi…');
+        await play(sample, signal);
+        if (!signal.aborted) note(feedback);
+    }, true);
+
     $('original').onclick = () => edit({ question: '', text: $('material').value, facts: '' });
     $('draft').onclick = () => run(async signal => {
         const source = $('sourceKind').value;
@@ -172,16 +225,25 @@
                 return note('Kiểm tra mục đang chọn, bỏ dấu [?] sau khi xác minh. Tối đa ' + field.maxLength + ' ký tự.');
             }
         }
-        $('questionText').textContent = $('promptText').value;
+        interview = null;
+        openLesson($('promptText').value);
+    };
+    // The learner works out interview answers alone, so there is no sample to read first.
+    function openLesson(text) {
+        ask(text);
+        $('followUp').textContent = 'Câu hỏi xoáy';
         $('prepare').hidden = true;
         $('lesson').hidden = false;
-        $('level').selectedIndex = 0;
+        $('editLesson').textContent = interview ? 'Đổi chủ đề' : 'Sửa bài';
+        $('level').hidden = $('practiceHint').hidden = Boolean(interview);
+        $('level').selectedIndex = interview ? 3 : 0;
         $('level').onchange();
-    };
+    }
     $('editLesson').onclick = () => {
         clearTake();
         $('prepare').hidden = false;
         $('lesson').hidden = true;
+        $('interviewTopic').selectedIndex = 0;
     };
 
     function showPart(i) {
@@ -283,6 +345,12 @@
             ' · cuối câu ' + (metrics.contour || 'chưa rõ');
     }
 
+    // null when the sounds could not be checked.
+    function describeMistakes(mistakes) {
+        return mistakes && (mistakes.map(m => m.word + ' · ' + describeMistake(m.expected, m.heard)).join('\n')
+            || 'Chưa phát hiện âm cần luyện.');
+    }
+
     async function practice(mode, signal) {
         const text = parts[index];
         const sample = mode === 'answer' ? null : await request('sample', { text, speed: Number($('tempo').value) }, signal);
@@ -306,21 +374,22 @@
         if (mode === 'shadow') return note('Nghe lại để kiểm tra. Nếu chỉ nghe tiếng mẫu hoặc im lặng, hãy đeo tai nghe, kiểm tra micro và thu lại. Chọn Đọc sau mẫu để phân tích riêng.');
         const audio = await encode(blob);
         signal.throwIfAborted();
-        const result = await request(mode, { audio, text: mode === 'read' ? text : '', sampleId: sample?.sampleId }, signal);
+        const result = await request(mode, { audio, text: mode === 'read' ? text : '', sampleId: sample?.sampleId, interview: Boolean(interview) }, signal);
         if (result.echo) return note('Chưa tách được giọng bạn khỏi tiếng mẫu. Hãy đeo tai nghe và thu lại.');
         if (result.retry) return note('Chưa nghe rõ giọng nói. Kiểm tra micro và thu lại.');
         if (mode === 'answer') {
+            answerAudio = audio;
             $('transcriptBox').hidden = false;
             $('transcript').value = result.heard;
             return note('Kiểm tra lời nhận dạng trước khi nhận xét.');
         }
-        const mistakes = result.mistakes?.map(m => m.word + ' · ' + describeMistake(m.expected, m.heard));
+        const mistakes = describeMistakes(result.mistakes);
         const difference = sample.metrics && result.metrics.wpm - sample.metrics.wpm;
         const pace = !difference ? '' : (difference > 0 ? 'Nhanh hơn ' : 'Chậm hơn ') +
             Math.abs(difference) + ' từ/phút so với mẫu.';
         note(['Nghe được · ' + result.heard, 'Mẫu · ' + describe(sample.metrics),
             'Bạn · ' + describe(result.metrics), pace, 'Ước tính theo số từ mẫu, tính từ lúc bắt đầu nói.',
-            mistakes ? mistakes.join('\n') || 'Chưa phát hiện âm cần luyện.' :
+            mistakes ??
                 'Không phân tích được âm. Thử câu dưới 30 giây hoặc kiểm tra model.'].join('\n'));
     }
     for (const [id, mode] of Object.entries({ repeatSample: 'read', shadowSample: 'shadow', freeAnswer: 'answer' })) {
@@ -329,7 +398,15 @@
     $('evaluate').onclick = () => run(async signal => {
         const text = $('transcript').value.trim();
         if (!text || text.length > 2000) return note('Kiểm tra lời đã nói, tối đa 2000 ký tự.');
-        const result = await request('review', { text, question: $('promptText').value, facts: $('claims').value }, signal);
+        if (interview) {
+            const { language, mistakes } = await request('interview', { text, question, audio: answerAudio }, signal);
+            return note([
+                ...language ? ['Chính tả\n' + language.spelling, 'Ngữ pháp\n' + language.grammar, 'Câu đã sửa\n' + language.corrected]
+                    : ['Chưa sửa được chính tả và ngữ pháp. Kiểm tra mô hình hội thoại cục bộ rồi bấm nhận xét lại.'],
+                'Phát âm\n' + (describeMistakes(mistakes) ?? 'Chưa chấm được phát âm. Kiểm tra model phân tích âm.')
+            ].join('\n\n'));
+        }
+        const result = await request('review', { text, question, facts: $('claims').value }, signal);
         note(['Diễn đạt · ' + result.language, 'Kỹ thuật · ' + result.technical, 'Nói lại · ' + result.retry].join('\n\n'));
     }, true);
 })();

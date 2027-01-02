@@ -2,6 +2,8 @@
 
 | Date | Entry | Tags | Status |
 |---|---|---|---|
+| 2027-01-02 | [The speech recogniser was fixing my grammar before the tutor could](2027-01-02-interview-recording-into-lessons.md) | voice, speech-recognition, whisper, interview | draft |
+| 2026-12-28 | [When echo cancellation deletes the learner](2026-12-28-echo-cancellation-cuts-shadowing.md) | voice, browser, shadowing, debugging | draft |
 | 2026-12-28 | [When a successful lookup returns two empty fields](2026-12-28-selection-lookup.md) | pronunciation, debugging | draft |
 | 2026-12-27 | [When the microphone hears the tutor](2026-12-27-shadowing-without-scoring-echo.md) | voice, shadowing, privacy | draft |
 | 2026-12-27 | [Keeping a practice box in reach when the chat scrolls the page](2026-12-27-practice-input-beside-the-chat.md) | voice, ux, css | draft |
