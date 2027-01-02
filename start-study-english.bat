@@ -1,12 +1,12 @@
 @echo off
 title Llama.cpp English Tutor Server (Port 9931)
-cd /d D:\AI\llama-cpp
+cd /d D:\AI\llama-cpp || exit /b 1
 
-.\llama-server.exe ^
+node "%~dp0start-llama.cjs" ^
   -hf unsloth/Qwen4-35B-A3B-GGUF:UD-IQ3_XXS ^
   -lm none ^
   --no-mmproj ^
-  --host 0.0.0.0 ^
+  --host 127.0.0.1 ^
   --port 9931 ^
   -c 8192 ^
   -ngl 99 ^
