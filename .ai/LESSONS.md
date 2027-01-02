@@ -65,3 +65,37 @@ Correction:  Before recommending a third-party program or package, check and rep
 Scope:       project:english-tutor
 Status:      active
 ```
+
+```text
+ID:          L-20270102-01
+Class:       LC-4
+Date:        2027-01-02
+Trigger:     The Architect offered a reference video of an AI interview to get advice on interview
+             practice. The reply planned to compare the other company's app features with ours. The
+             Architect: not asking to copy their features; wants the interview content saved as
+             interview exercises to practise later.
+Root cause:  RC-9 — "for reference" did not say what to take from the material, and one reading was
+             chosen without asking (R-09).
+Correction:  When the Architect hands over reference material, say in one line what will be taken from
+             it (its content, or how the product works) and ask when the request fits both, before
+             analysing it.
+Scope:       project:english-tutor
+Status:      active
+```
+
+```text
+ID:          L-20270102-02
+Class:       LC-4
+Date:        2027-01-02
+Trigger:     Asked to save the interview content as exercises, the work also rewrote the answers in the
+             recording into model answers and asked for seven details to be confirmed. The Architect: no
+             private version is needed; the questions are reference for the local model to create other
+             interviews, the learner works out the answers, the app only corrects the English.
+Root cause:  RC-7 — material was used beyond the request, and the plan mentioned it without asking for it
+             as a separate decision.
+Correction:  Interview exercises hold questions only. Do not write answers for the learner or judge their
+             technical content; feedback covers what was misheard or misspelt, pronunciation and grammar.
+             Ask separately before turning a person's own words into project content.
+Scope:       project:english-tutor
+Status:      active
+```

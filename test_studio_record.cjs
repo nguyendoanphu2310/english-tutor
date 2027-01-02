@@ -64,6 +64,40 @@ test('replaying a reading sample preserves the take and feedback until the next 
     assert.ok(take.hidden);
     assert.equal(get('studioNote').textContent, '');
 });
+async function microphoneRequest(button) {
+    const elements = {};
+    const get = id => elements[id] ??= {pause() {}, load() {}, removeAttribute() {}};
+    let requested;
+    vm.runInNewContext(source, {
+        document: {getElementById: get}, window: {addEventListener() {}},
+        Intl, AbortController, AbortSignal, URL,
+        micQueue: Promise.resolve(),
+        navigator: {mediaDevices: {getUserMedia: async options => {
+            requested = JSON.parse(JSON.stringify(options));
+            throw new Error('no microphone in this test');
+        }}},
+        Audio: class {
+            async play() { this.onended(); }
+            pause() {}
+        },
+        fetch: async () => Response.json({audio: 'YQ=='})
+    });
+    get('scriptText').value = 'Reading one.';
+    get('level').selectedIndex = 1;
+    get('level').onchange();
+    await get(button).onclick();
+    return requested;
+}
+
+test('shadowing keeps the voice spoken over the sample', async () => {
+    assert.deepEqual(await microphoneRequest('shadowSample'),
+        {audio: {echoCancellation: false, noiseSuppression: false}});
+});
+test('separate reading and free answers keep echo cancellation', async () => {
+    for (const button of ['repeatSample', 'freeAnswer'])
+        assert.deepEqual(await microphoneRequest(button), {audio: {echoCancellation: true}});
+});
+
 const functions = source.slice(source.indexOf('function record('), source.indexOf('async function encode('));
 
 function start(shadow = true) {

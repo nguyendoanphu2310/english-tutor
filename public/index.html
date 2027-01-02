@@ -388,10 +388,13 @@
                     <option value="topic">Chủ đề kỹ thuật</option>
                     <option value="paste">Dán bài tiếng Anh</option>
                     <option value="chat">Chọn lượt hội thoại</option>
+                    <option value="interview">Phỏng vấn</option>
                 </select>
+                <select id="interviewTopic" aria-label="Chủ đề phỏng vấn" hidden></select>
                 <textarea id="material" rows="4" maxlength="4000" placeholder="Ví dụ RabbitMQ" aria-label="Nội dung nguồn"></textarea>
                 <div id="turns" hidden></div>
                 <button id="draft">Tạo bản nháp</button>
+                <button id="createInterview" hidden>Tạo buổi phỏng vấn</button>
                 <button id="original" hidden class="secondary">Dùng nguyên văn</button>
                 <div id="editor" hidden>
                     <label>Câu hỏi tiếng Anh<textarea id="promptText" maxlength="250"></textarea></label>
@@ -403,6 +406,15 @@
             <div id="lesson" hidden>
                 <button id="editLesson" class="secondary">Sửa bài</button>
                 <h3 id="questionText"></h3>
+                <div id="interviewTools" hidden>
+                    <p id="interviewName"></p>
+                    <button id="hearQuestion" class="secondary">Nghe câu hỏi</button>
+                    <button id="showQuestion" class="secondary">Hiện chữ</button>
+                    <button id="followUp" class="secondary">Câu hỏi xoáy</button>
+                    <button id="nextQuestion" class="secondary">Câu tiếp theo →</button>
+                    <button id="deleteInterview" class="secondary">Xóa buổi này</button>
+                    <small style="display:block">Thu tối đa 60 giây. Trước khi nhận xét, hãy sửa lời ghi lại cho đúng như anh đã nói: máy đôi khi tự chữa lỗi ngữ pháp.</small>
+                </div>
                 <select id="level" aria-label="Bước luyện">
                     <option>Cụm có chữ</option><option>Từng câu</option><option>Cả đoạn · ẩn chữ</option><option>Tự trả lời</option>
                 </select>
@@ -417,7 +429,7 @@
                     <button id="shadowSample">Nói đuổi</button>
                 </div>
                 <button id="freeAnswer" hidden>Thu câu trả lời</button>
-                <small style="display:block">Nên dùng tai nghe. Nói đuổi tự dừng 5 giây sau khi mẫu kết thúc. Bạn có thể dừng sớm. Đọc sau mẫu và tự trả lời thu tối đa 60 giây. Chỉ phân tích âm từng từ khi đọc sau mẫu trong tối đa 30 giây.</small>
+                <small id="practiceHint" style="display:block">Nên dùng tai nghe. Nói đuổi tự dừng 5 giây sau khi mẫu kết thúc. Bạn có thể dừng sớm. Đọc sau mẫu và tự trả lời thu tối đa 60 giây. Chỉ phân tích âm từng từ khi đọc sau mẫu trong tối đa 30 giây.</small>
             </div>
         </fieldset>
         <p role="status" id="studioNote"></p>

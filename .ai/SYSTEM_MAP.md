@@ -14,7 +14,8 @@ MediaRecorder and the last local take. For guided practice the take retains the 
 WAV in memory. Replaying it pauses the take and preserves the feedback without another
 request. Changing part or speed, starting a new take or leaving clears both recordings.
 Shadowing records before playback and
-stops on demand or 5 s after playback ends. Its recording stays in the browser. Separate
+stops on demand or 5 s after playback ends. Its recording stays in the browser. Only shadowing opens
+the microphone without echo cancellation and noise suppression, so it needs headphones. Separate
 reading starts after playback. Reading and free answers stop after at most 60 s.
 Requests to `/api/practice/{draft,sample,read,answer,review}` bypass talk
 history, Drill, uploads and SAVE_RECORDINGS. Draft and review send explicit input only to
@@ -23,6 +24,17 @@ JSON to the worker. For read, the worker checks the ID and text against its late
 sample in RAM. Direct correlation and clustered GCC-PHAT peaks in shadow_metrics.py flag
 possible replay before transcription or phoneme feedback (≤30 s). Real-room accuracy is unverified.
 Cancel aborts fetch and discards late results. Already dispatched worker jobs may finish.
+
+The "Phỏng vấn" source (2027-01-02) lists the questions in `public/interview.json`, each with a
+follow-up and no sample answer. The question is spoken through `sample` with its text hidden. `answer`
+with `interview: true` tells Whisper to expect mistakes (`MISTAKES` in recognition_prompt.py), because it
+otherwise writes corrected grammar. `/api/practice/interview` takes the transcript the learner checked
+and the same recording. It returns `language` (spelling, grammar, corrected answer, from the LLM) and
+`mistakes` (`pronounce_answer` in the worker); either is null when that half failed. Content is never
+judged. `/api/practice/questions` asks the LLM for a new interview on a given topic: 6 questions with
+follow-ups, in the style of `public/interview.json`. It gets up to 60 earlier questions to avoid and one
+retry. The server keeps nothing: the page stores interviews in localStorage (`generatedInterviews`), so
+they belong to one browser. The phoneme model gets recordings over 30 s in pieces cut at a pause, in conversation too.
 
 ### Conversation
 

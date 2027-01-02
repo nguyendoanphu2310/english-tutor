@@ -1,0 +1,62 @@
+[
+  {
+    "id": "background",
+    "title": "1. Giới thiệu chuyên môn",
+    "question": "What area of software engineering are you most familiar with, and what kind of work have you done in it?",
+    "followUp": "What kind of challenges have you tackled in building or scaling those systems?"
+  },
+  {
+    "id": "duplicates",
+    "title": "2. Chống xử lý trùng",
+    "question": "How do you make sure duplicate requests are handled correctly on the backend?",
+    "followUp": "What made you choose the technique you rely on most to prevent duplication?"
+  },
+  {
+    "id": "realtime",
+    "title": "3. Đồng bộ thời gian thực",
+    "question": "How do you handle real-time updates and synchronization between players?",
+    "followUp": "Can you walk me through a specific example?"
+  },
+  {
+    "id": "load-testing",
+    "title": "4. Kiểm thử tải và giám sát",
+    "question": "How do you approach testing and validating the performance of your backend under load?",
+    "followUp": "Why did you choose those tools for monitoring?"
+  },
+  {
+    "id": "deployment",
+    "title": "5. Triển khai và cập nhật",
+    "question": "How do you handle deployment and updates for your backend services?",
+    "followUp": "How do you make sure the service stays stable after a manual update?"
+  },
+  {
+    "id": "consistency",
+    "title": "6. Nhất quán dữ liệu",
+    "question": "How do you handle data consistency when multiple backend services interact with shared resources?",
+    "followUp": "Can you walk me through a specific example of how you used an optimistic lock?"
+  },
+  {
+    "id": "errors",
+    "title": "7. Xử lý lỗi và phục hồi",
+    "question": "How do you typically detect and recover from failures in your services?",
+    "followUp": "Why did you choose that logging approach for detecting failures?"
+  },
+  {
+    "id": "scaling",
+    "title": "8. Mở rộng khi tải tăng",
+    "question": "How do you approach scaling your backend when user traffic spikes unexpectedly?",
+    "followUp": "What challenges did you face when scaling up to your peak number of concurrent users?"
+  },
+  {
+    "id": "ten-times",
+    "title": "9. Chịu tải gấp 10 lần",
+    "question": "How would you adjust your design if you needed to handle ten times that load?",
+    "followUp": "What would you change first, and why?"
+  },
+  {
+    "id": "improvement",
+    "title": "10. Điều muốn cải thiện",
+    "question": "What is one area of your backend system you would like to improve or optimize next?",
+    "followUp": "Why is that area more important than the others right now?"
+  }
+]
