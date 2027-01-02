@@ -394,6 +394,7 @@
                 <textarea id="material" rows="4" maxlength="4000" placeholder="Ví dụ RabbitMQ" aria-label="Nội dung nguồn"></textarea>
                 <div id="turns" hidden></div>
                 <button id="draft">Tạo bản nháp</button>
+                <button id="createInterview" hidden>Tạo buổi phỏng vấn</button>
                 <button id="original" hidden class="secondary">Dùng nguyên văn</button>
                 <div id="editor" hidden>
                     <label>Câu hỏi tiếng Anh<textarea id="promptText" maxlength="250"></textarea></label>
@@ -406,9 +407,12 @@
                 <button id="editLesson" class="secondary">Sửa bài</button>
                 <h3 id="questionText"></h3>
                 <div id="interviewTools" hidden>
+                    <p id="interviewName"></p>
                     <button id="hearQuestion" class="secondary">Nghe câu hỏi</button>
                     <button id="showQuestion" class="secondary">Hiện chữ</button>
                     <button id="followUp" class="secondary">Câu hỏi xoáy</button>
+                    <button id="nextQuestion" class="secondary">Câu tiếp theo →</button>
+                    <button id="deleteInterview" class="secondary">Xóa buổi này</button>
                     <small style="display:block">Thu tối đa 60 giây. Trước khi nhận xét, hãy sửa lời ghi lại cho đúng như anh đã nói: máy đôi khi tự chữa lỗi ngữ pháp.</small>
                 </div>
                 <select id="level" aria-label="Bước luyện">

@@ -1,7 +1,9 @@
 # Mô hình trên máy tự tạo buổi phỏng vấn
 
 - **Mã task:** 2027010202
-- **Status:** PLANNED
+- **Status:** VERIFIED
+- **Completion:** DONE
+- Người học duyệt kế hoạch ngày 2027-01-02 (“Duyệt kế hoạch”).
 - **Risk:** MEDIUM — thêm một lệnh cho mô hình cục bộ và dữ liệu lưu trong trình duyệt, dễ hoàn tác.
 - **Class:** SOFT — nội dung luyện và chỗ lưu.
 - **AI-OS:** 1.4.0
@@ -54,3 +56,58 @@ Nguồn "Phỏng vấn" trong hộp thoại Technical English và `streamChat` (
 - Câu xoáy theo câu trả lời thật: khó hơn, để sau khi dùng quen.
 
 **Cách xác minh:** node --test; tạo ít nhất 10 buổi bằng mô hình thật, trong đó có lần tạo lại cùng chủ đề; luyện trọn một buổi trên app.
+
+## 6. Triển khai
+
+Ngày 2027-01-02, nhánh feature/interview-practice.
+
+- server.js: lệnh `questions`, `generateInterview`. `streamChat` nhận thêm nhiệt độ, mặc định giữ như cũ.
+- public/studio.js, public/index.html: ô nhập, nút tạo, danh sách theo nhóm, tên buổi, câu tiếp theo, xóa buổi.
+- test_interview.cjs: thêm 4 ca. .ai/SYSTEM_MAP.md.
+
+Khác kế hoạch
+
+- Không thêm dạng kết quả có danh sách. 6 cặp câu được trả thành các trường riêng, nên dùng lại được cách kiểm tra sẵn có.
+- Mô hình trả trùng hoặc thiếu câu thì thử lại một lần rồi mới báo lỗi.
+- Danh sách ghi "Câu 1", "Câu 2" thay cho nội dung để không lộ câu hỏi, và thêm ngày giờ vì nhiều buổi trùng tên.
+- File task nằm trên nhánh này, chưa ở main: main không còn được mở ở thư mục nào. Đã đối chiếu mã task với mọi nhánh, không trùng.
+
+Kiểm tra: `node --test test_interview.cjs test_studio_record.cjs test_lookup.cjs test_start_llama.cjs` đạt 21/21. Một ca ban đầu trượt do máy chủ giả lập trả sai mã lỗi, đã sửa test. Dự án không có lệnh build.
+
+Docs: updated .ai/SYSTEM_MAP.md
+
+## 7. Review
+
+2027-01-02 · PASS WITH FINDINGS · Tự review, cùng phiên với người triển khai.
+
+- MINOR — public/studio.js, tạo buổi: chỉ 60 câu gần nhất (ưu tiên cùng chủ đề) được gửi để tránh trùng. Từ buổi thứ sáu của cùng chủ đề, câu cũ hơn có thể lặp lại. Chấp nhận, vì gửi nhiều hơn sẽ lấn chỗ của tin tuyển dụng dài.
+- NOTE — chủ đề vô nghĩa ("asdf") vẫn ra một buổi phỏng vấn chung chung, không báo lỗi.
+- Không review: trình duyệt khác Chromium.
+
+## 8. Xác minh
+
+```text
+PASS  [AC1] [E1] cmd: gọi máy chủ thật với 12 đầu vào (Việt, Anh, tin tuyển dụng), và tạo trên app
+      evidence: 12/12 có đủ 6 cặp câu, 15 đến 26 giây, tối đa 23 từ một câu. App mở câu 1, ẩn chữ
+PASS  [AC1] [E1] cmd: đầu vào 4000 ký tự kèm 60 câu cần tránh
+      evidence: thành công sau 31 giây. Rỗng, quá 4000 ký tự hoặc quá 60 câu: trả 400
+PASS  [AC2] [E1] cmd: app thật, giọng tổng hợp thay micro, luyện trọn 6 câu kèm 6 câu xoáy
+      evidence: cả 6 câu nghe, thu, nhận xét được. Nút câu tiếp theo khóa ở câu 6
+PASS  [AC3] [E1] cmd: tải lại trang, mở câu 3 của buổi đã tạo
+      evidence: buổi còn trong danh sách, đúng câu
+PASS  [AC4] [E1] cmd: xóa buổi trên app; test_interview.cjs cho trường hợp có hai buổi
+      evidence: chỉ buổi đang mở bị xóa, câu có sẵn không có nút xóa
+PASS  [AC5] [E1] cmd: tạo Node.js bốn lần và RabbitMQ hai lần trong 12 lượt trên
+      evidence: 0 câu trùng nguyên văn với mọi câu đã tạo trước đó
+PASS  [AC6] [E1] cmd: tắt mô hình rồi bấm tạo; test cho kết quả thiếu, trùng, quá dài
+      evidence: báo lỗi, nội dung nhập còn nguyên, số buổi đã lưu không đổi
+PASS  [AC7] [E1] cmd: bấm Hủy lượt sau 2 giây
+      evidence: số buổi đã lưu không đổi
+PASS  [AC8] [E3] cmd: node --test, 21/21; gọi thật hội thoại và tra từ
+      evidence: câu có sẵn, dán bài, đọc mẫu, nói đuổi đạt test. Hội thoại và tra từ trả kết quả đúng
+```
+
+Chưa xác minh: giọng thật của người học (theo dõi ở task 2027010201), nguồn chủ đề và hội thoại trên app thật.
+
+Docs: updated TODO.md
+Devlog: written docs/devlog/2027-01-02-local-model-writes-interviews.md

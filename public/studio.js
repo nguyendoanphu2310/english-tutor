@@ -8,7 +8,10 @@
     let parts = [];
     let takeSample;
     let replay;
-    let interviews = [];
+    const INTERVIEWS_KEY = 'generatedInterviews';
+    let builtInQuestions;
+    let interviews = []; // [{id, title, items: [{id, title, question, followUp}]}]; the built-in one has no id
+    let interviewSet;
     let interview;
     let question = '';
     let answerAudio = '';
@@ -80,6 +83,7 @@
     async function request(action, data, signal) {
         const errors = {
             draft: 'Không tạo được bài. Kiểm tra mô hình hội thoại cục bộ.',
+            questions: 'Không tạo được buổi phỏng vấn. Kiểm tra mô hình hội thoại cục bộ.',
             interview: 'Không nhận xét được. Kiểm tra mô hình hội thoại cục bộ.',
             review: 'Không nhận xét được. Kiểm tra mô hình hội thoại cục bộ.',
             sample: 'Không tổng hợp được giọng mẫu.',
@@ -145,12 +149,12 @@
 
     $('sourceKind').onchange = () => {
         const source = $('sourceKind').value;
-        $('material').hidden = source === 'chat' || source === 'interview';
+        $('material').hidden = source === 'chat';
         $('turns').hidden = source !== 'chat';
         $('original').hidden = source !== 'paste';
         $('draft').hidden = source === 'interview';
-        $('interviewTopic').hidden = source !== 'interview';
-        $('material').placeholder = source === 'paste' ? 'Dán nguyên văn bài tiếng Anh' : 'Ví dụ RabbitMQ';
+        $('interviewTopic').hidden = $('createInterview').hidden = source !== 'interview';
+        $('material').placeholder = source === 'interview' ? 'Hoặc nhập chủ đề, vị trí, tin tuyển dụng để tạo buổi mới' : source === 'paste' ? 'Dán nguyên văn bài tiếng Anh' : 'Ví dụ RabbitMQ';
         $('editor').hidden = true;
         note('');
         if (source === 'interview') return loadInterviews();
@@ -166,21 +170,74 @@
     }
     async function loadInterviews() {
         const topic = $('interviewTopic');
-        topic.replaceChildren(new Option('Đang tải chủ đề…', ''));
+        topic.replaceChildren(new Option('Đang tải câu hỏi…', ''));
         try {
-            const response = await fetch('/interview.json');
-            if (!response.ok) throw new Error();
-            interviews = await response.json();
-            topic.replaceChildren(new Option('Chọn chủ đề', ''), ...interviews.map(({ title, id }) => new Option(title, id)));
+            if (!builtInQuestions) {
+                const response = await fetch('/interview.json');
+                if (!response.ok) throw new Error();
+                builtInQuestions = await response.json();
+            }
+            listInterviews();
         } catch {
-            topic.replaceChildren(new Option('Không tải được chủ đề', ''));
+            topic.replaceChildren(new Option('Không tải được câu hỏi', ''));
             note('Không tải được bài phỏng vấn. Kiểm tra máy chủ rồi chọn lại nguồn.');
         }
     }
+    const savedInterviews = () => JSON.parse(localStorage.getItem(INTERVIEWS_KEY) || '[]');
+    const saveInterviews = saved => localStorage.setItem(INTERVIEWS_KEY, JSON.stringify(saved));
+
+    // Generated questions are listed by number: their text would give the listening away.
+    function listInterviews() {
+        interviews = [{ title: 'Câu có sẵn', items: builtInQuestions }, ...savedInterviews().map(({ id, title, questions }) => ({
+            id, title: title + ' · ' + new Date(Number(id)).toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' }),
+            items: questions.map((asked, i) => ({ ...asked, id: id + ':' + i, title: 'Câu ' + (i + 1) }))
+        }))];
+        $('interviewTopic').replaceChildren(new Option('Chọn câu hỏi', ''), ...interviews.map(({ title, items }) => {
+            const group = document.createElement('optgroup');
+            group.label = title;
+            group.append(...items.map(item => new Option(item.title, item.id)));
+            return group;
+        }));
+    }
+    function openInterview(set, position) {
+        interviewSet = set;
+        interview = set.items[position];
+        $('interviewName').textContent = set.title + ' · ' + (position + 1) + ' / ' + set.items.length;
+        $('nextQuestion').disabled = position === set.items.length - 1;
+        $('deleteInterview').hidden = !set.id;
+        openLesson(interview.question);
+    }
     $('interviewTopic').onchange = () => {
-        interview = interviews.find(({ id }) => id === $('interviewTopic').value);
-        if (interview) openLesson(interview.question);
+        for (const set of interviews) {
+            const position = set.items.findIndex(({ id }) => id === $('interviewTopic').value);
+            if (position >= 0) return openInterview(set, position);
+        }
     };
+    $('nextQuestion').onclick = () => openInterview(interviewSet, interviewSet.items.indexOf(interview) + 1);
+    $('deleteInterview').onclick = () => {
+        if (!confirm('Xóa buổi "' + interviewSet.title + '"? Không khôi phục được.')) return;
+        saveInterviews(savedInterviews().filter(({ id }) => id !== interviewSet.id));
+        listInterviews();
+        $('editLesson').onclick();
+    };
+    $('createInterview').onclick = () => run(async signal => {
+        const topic = $('material').value.trim();
+        if (!topic || topic.length > 4000) return note('Nhập từ 1 đến 4000 ký tự.');
+        const saved = savedInterviews();
+        const isSame = set => set.topic.toLowerCase() === topic.toLowerCase();
+        const avoid = [...saved.filter(isSame), ...saved.filter(set => !isSame(set))]
+            .flatMap(({ questions }) => questions.flatMap(({ question, followUp }) => [question, followUp])).slice(0, 60);
+        const { title, questions } = await request('questions', { text: topic, avoid }, signal);
+        const id = String(Date.now());
+        try {
+            saveInterviews([{ id, topic, title, questions }, ...savedInterviews()]);
+        } catch {
+            throw new Error('Trình duyệt không lưu được buổi phỏng vấn. Xóa bớt buổi cũ.');
+        }
+        $('material').value = '';
+        listInterviews();
+        openInterview(interviews.find(set => set.id === id), 0);
+    });
 
     // An interview question is heard first: its text stays hidden until the learner asks for it.
     function ask(text) {

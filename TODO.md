@@ -13,4 +13,4 @@
 - [ ] [2026122801](docs/tasks/2026122801-selection-tooltip.md) Tra nghĩa tiếng Việt và IPA khi chọn từ hoặc cụm từ tiếng Anh — MEDIUM
 - [x] [2026122802](docs/tasks/2026122802-shadowing-keep-learner-voice.md) Giữ giọng người học trong bản thu "Nói đuổi" (tắt khử vang riêng chế độ này) — MEDIUM
 - [ ] [2027010201](docs/tasks/2027010201-interview-exercises.md) Bài tập phỏng vấn trong Technical English — MEDIUM (PARTIAL — chưa thử với giọng thật của người học)
-- [ ] [2027010202](docs/tasks/2027010202-generated-interviews.md) Mô hình trên máy tự tạo buổi phỏng vấn — MEDIUM, làm sau 2027010201
+- [x] [2027010202](docs/tasks/2027010202-generated-interviews.md) Mô hình trên máy tự tạo buổi phỏng vấn — MEDIUM, làm sau 2027010201

@@ -31,7 +31,10 @@ with `interview: true` tells Whisper to expect mistakes (`MISTAKES` in recogniti
 otherwise writes corrected grammar. `/api/practice/interview` takes the transcript the learner checked
 and the same recording. It returns `language` (spelling, grammar, corrected answer, from the LLM) and
 `mistakes` (`pronounce_answer` in the worker); either is null when that half failed. Content is never
-judged. The phoneme model gets recordings over 30 s in pieces cut at a pause, in conversation too.
+judged. `/api/practice/questions` asks the LLM for a new interview on a given topic: 6 questions with
+follow-ups, in the style of `public/interview.json`. It gets up to 60 earlier questions to avoid and one
+retry. The server keeps nothing: the page stores interviews in localStorage (`generatedInterviews`), so
+they belong to one browser. The phoneme model gets recordings over 30 s in pieces cut at a pause, in conversation too.
 
 ### Conversation
 
